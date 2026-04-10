@@ -1,0 +1,10 @@
+flask
+flask-cors
+google-genai
+openai
+openai-whisper
+python-dotenv
+requests
+edge-tts
+SpeechRecognition
+waitress

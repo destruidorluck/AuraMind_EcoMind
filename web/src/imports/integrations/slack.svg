@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="slackTitle">
+  <title id="slackTitle">Slack</title>
+  <rect width="256" height="256" rx="56" fill="#ffffff"/>
+  <rect x="105" y="24" width="46" height="106" rx="23" fill="#36C5F0"/>
+  <rect x="126" y="105" width="106" height="46" rx="23" fill="#36C5F0"/>
+  <rect x="24" y="105" width="106" height="46" rx="23" fill="#2EB67D"/>
+  <rect x="105" y="126" width="46" height="106" rx="23" fill="#2EB67D"/>
+  <rect x="126" y="24" width="46" height="106" rx="23" fill="#ECB22E"/>
+  <rect x="24" y="126" width="106" height="46" rx="23" fill="#ECB22E"/>
+  <rect x="24" y="84" width="106" height="46" rx="23" fill="#E01E5A"/>
+  <rect x="84" y="126" width="46" height="106" rx="23" fill="#E01E5A"/>
+</svg>

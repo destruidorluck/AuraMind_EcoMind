@@ -1,0 +1,98 @@
+@import './tailwind.css';
+@import './fonts.css';
+@import './theme.css';
+
+:root {
+  --a11y-userway-right: max(1.35rem, calc(1.35rem + env(safe-area-inset-right)));
+  --a11y-anchor-top: 60%;
+  --a11y-stack-gap: 0.9rem;
+  --a11y-vlibras-scale: 1;
+  --a11y-userway-footprint: 3rem;
+  --a11y-userway-top: var(--a11y-anchor-top);
+  --a11y-vlibras-right: calc(var(--a11y-userway-right) + var(--a11y-userway-footprint) + var(--a11y-stack-gap));
+  --a11y-vlibras-top: var(--a11y-userway-top);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  min-width: 320px;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100dvh;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+p,
+li,
+input,
+textarea {
+  overflow-wrap: anywhere;
+}
+
+/* Alinha o VLibras tomando o UserWay como ancora visual. */
+.vpw-controls,
+[vw-access-button] {
+  position: fixed !important;
+  top: var(--a11y-vlibras-top) !important;
+  right: var(--a11y-vlibras-right) !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: translateY(-50%) scale(var(--a11y-vlibras-scale)) !important;
+  transform-origin: center right !important;
+  z-index: 2147483000 !important;
+  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.18)) !important;
+}
+
+#userwayAccessibilityIcon {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  position: fixed !important;
+  top: var(--a11y-userway-top) !important;
+  right: var(--a11y-userway-right) !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: translateY(-50%) !important;
+  z-index: 2147483001 !important;
+  pointer-events: auto !important;
+  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.16)) !important;
+}
+
+@media (max-width: 820px) {
+  :root {
+    --a11y-userway-right: max(1rem, calc(1rem + env(safe-area-inset-right)));
+    --a11y-anchor-top: 60%;
+    --a11y-stack-gap: 0.75rem;
+    --a11y-vlibras-scale: 1;
+    --a11y-userway-footprint: 3rem;
+    --a11y-userway-top: var(--a11y-anchor-top);
+    --a11y-vlibras-right: var(--a11y-userway-right);
+    --a11y-vlibras-top: calc(var(--a11y-userway-top) + 3.7rem);
+  }
+}
+
+@media (min-width: 821px) {
+  :root {
+    --a11y-userway-top: var(--a11y-anchor-top);
+    --a11y-vlibras-top: var(--a11y-userway-top);
+  }
+}
+
+@media (max-width: 390px) {
+  :root {
+    --a11y-userway-right: max(0.95rem, calc(0.95rem + env(safe-area-inset-right)));
+    --a11y-vlibras-scale: 1;
+    --a11y-vlibras-top: calc(var(--a11y-userway-top) + 3.55rem);
+  }
+}

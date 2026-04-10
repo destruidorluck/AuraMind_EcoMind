@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuraMind | Tutorial de Abertura</title>
+    <style>
+      :root {
+        --bg: #f4f0e8;
+        --bg-soft: #fffaf2;
+        --panel: rgba(255, 252, 247, 0.88);
+        --ink: #1d2430;
+        --muted: #5f6a78;
+        --line: rgba(29, 36, 48, 0.1);
+        --accent: #0f5a73;
+        --accent-soft: #d6eef3;
+        --warm: #f0c48a;
+        --shadow: 0 18px 40px rgba(20, 28, 40, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at top left, rgba(240, 196, 138, 0.45), transparent 28%),
+          radial-gradient(circle at right, rgba(112, 179, 197, 0.23), transparent 24%),
+          linear-gradient(180deg, #fbf7f0 0%, var(--bg) 45%, #edf2f5 100%);
+      }
+
+      .page {
+        width: min(1100px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 32px 0 56px;
+      }
+
+      .hero,
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(10px);
+      }
+
+      .hero {
+        padding: 32px;
+        margin-bottom: 24px;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+      }
+
+      h1 {
+        margin-top: 18px;
+        font-size: clamp(34px, 4vw, 56px);
+        line-height: 1.02;
+        letter-spacing: -0.04em;
+      }
+
+      .hero p {
+        max-width: 760px;
+        margin: 18px 0 0;
+        font-size: 18px;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 24px;
+      }
+
+      .panel {
+        padding: 26px;
+      }
+
+      .stack {
+        display: grid;
+        gap: 16px;
+      }
+
+      .step {
+        padding: 18px 18px 18px 70px;
+        position: relative;
+        border-radius: 20px;
+        background: var(--bg-soft);
+        border: 1px solid rgba(15, 90, 115, 0.08);
+      }
+
+      .step-number {
+        position: absolute;
+        top: 18px;
+        left: 18px;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: white;
+        font-weight: 700;
+      }
+
+      .step h3 {
+        font-size: 18px;
+        margin-bottom: 8px;
+      }
+
+      .step p,
+      .panel p,
+      li {
+        color: var(--muted);
+        line-height: 1.7;
+      }
+
+      code,
+      pre {
+        font-family: Consolas, "Courier New", monospace;
+      }
+
+      pre {
+        margin: 12px 0 0;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: #17212b;
+        color: #f4f8fb;
+        overflow: auto;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      .callout {
+        padding: 16px 18px;
+        border-radius: 18px;
+        background: linear-gradient(135deg, rgba(240, 196, 138, 0.22), rgba(255, 255, 255, 0.75));
+        border: 1px solid rgba(240, 196, 138, 0.45);
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 16px;
+      }
+
+      .chip {
+        padding: 9px 12px;
+        border-radius: 999px;
+        background: white;
+        border: 1px solid var(--line);
+        color: var(--ink);
+        font-size: 13px;
+      }
+
+      ul {
+        margin: 12px 0 0;
+        padding-left: 20px;
+      }
+
+      .footer-note {
+        margin-top: 24px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+
+        .hero,
+        .panel {
+          padding: 22px;
+        }
+
+        .step {
+          padding-left: 64px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <section class="hero">
+        <span class="eyebrow">Tutorial rapido</span>
+        <h1>Como abrir o programa AuraMind</h1>
+        <p>
+          Esta pagina foi feita para orientar a abertura do sistema sem mexer no codigo do projeto.
+          O fluxo principal hoje usa o frontend React em <code>5173</code> e o backend Python em
+          <code>3002</code>, com a API Gemini atendendo pelo endpoint <code>/api/chat</code>.
+        </p>
+        <div class="chips">
+          <span class="chip">Frontend: React + Vite</span>
+          <span class="chip">Backend principal: Python + Flask</span>
+          <span class="chip">IA: Gemini API</span>
+          <span class="chip">Portas: 5173 e 3002</span>
+        </div>
+      </section>
+
+      <section class="grid">
+        <article class="panel">
+          <h2>Passo a passo de abertura</h2>
+          <div class="stack" style="margin-top: 18px;">
+            <section class="step">
+              <div class="step-number">1</div>
+              <h3>Abra a pasta do projeto</h3>
+              <p>
+                No terminal, entre na pasta raiz do projeto <code>Aura-Mind</code>. Todos os comandos
+                abaixo partem desta pasta.
+              </p>
+              <pre>cd c:\Users\LUCAS\Documents\Fatec\Aura\front_Aura_Mind\server</pre>
+            </section>
+
+            <section class="step">
+              <div class="step-number">2</div>
+              <h3>Confirme o arquivo .env</h3>
+              <p>
+                O sistema precisa de um arquivo <code>.env</code> na raiz. O campo mais importante para
+                o chat funcionar e <code>GEMINI_API_KEY</code>.
+              </p>
+              <pre>GEMINI_API_KEY=sua_chave_aqui
+PORT=3002
+AI_PROVIDER=gemini</pre>
+            </section>
+
+            <section class="step">
+              <div class="step-number">3</div>
+              <h3>Suba o backend Python</h3>
+              <p>
+                Este e o backend que o site usa por padrao. Se for a primeira vez, instale as
+                dependencias Python antes.
+              </p>
+              <pre>pip install -r requirements.txt
+python server.py</pre>
+            </section>
+
+            <section class="step">
+              <div class="step-number">4</div>
+              <h3>Suba o frontend React</h3>
+              <p>
+                Em outro terminal, inicie o site. O Vite vai abrir o frontend e encaminhar as chamadas
+                <code>/api</code> para o backend.
+              </p>
+              <pre>npm --prefix react-app install
+npm --prefix react-app run dev</pre>
+            </section>
+
+            <section class="step">
+              <div class="step-number">5</div>
+              <h3>Abra o navegador</h3>
+              <p>
+                Com os dois processos ativos, abra o endereco do frontend. A conversa com a Gemini vai
+                acontecer pelo proxy do Vite.
+              </p>
+              <pre>http://localhost:5173</pre>
+            </section>
+          </div>
+        </article>
+
+        <aside class="stack">
+          <section class="panel">
+            <h2>Checklist rapido</h2>
+            <ul>
+              <li>O arquivo <code>.env</code> existe na raiz do projeto.</li>
+              <li><code>GEMINI_API_KEY</code> esta preenchida.</li>
+              <li>O backend responde em <code>http://localhost:3002/api/health</code>.</li>
+              <li>O frontend abre em <code>http://localhost:5173</code>.</li>
+              <li>O navegador tem permissao de microfone, se voce quiser usar voz.</li>
+            </ul>
+          </section>
+
+          <section class="panel">
+            <h2>Como saber se deu certo</h2>
+            <div class="callout">
+              <p style="margin: 0;">
+                Se tudo estiver correto, o site vai abrir normalmente e o chat vai responder em
+                portugues. O backend tambem deve retornar um JSON de saude no endpoint:
+              </p>
+              <pre>http://localhost:3002/api/health</pre>
+            </div>
+          </section>
+
+          <section class="panel">
+            <h2>Erros comuns</h2>
+            <ul>
+              <li><strong>GEMINI_API_KEY nao definido:</strong> falta configurar o <code>.env</code>.</li>
+              <li><strong>Porta em uso:</strong> ja existe outro processo ocupando <code>3002</code> ou <code>5173</code>.</li>
+              <li><strong>Site abre sem responder:</strong> o frontend subiu, mas o backend nao.</li>
+              <li><strong>Microfone indisponivel:</strong> o navegador ou o Windows nao liberou a captura.</li>
+            </ul>
+          </section>
+
+          <section class="panel">
+            <h2>Arquivos de referencia</h2>
+            <ul>
+              <li><code>server.py</code>: backend principal em Python.</li>
+              <li><code>server.ts</code>: backend alternativo em TypeScript.</li>
+              <li><code>react-app/src/App.jsx</code>: interface principal.</li>
+              <li><code>.env.example</code>: modelo de configuracao.</li>
+            </ul>
+          </section>
+        </aside>
+      </section>
+
+      <p class="footer-note">
+        Sugestao de uso: abra este arquivo diretamente no navegador para consultar o tutorial sem
+        depender do sistema principal. Arquivo: <code>docs/tutorial-como-abrir-o-programa.html</code>.
+      </p>
+    </main>
+  </body>
+</html>

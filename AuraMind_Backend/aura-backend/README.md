@@ -1,0 +1,86 @@
+# AuraMind
+
+Projeto consolidado em:
+
+- Backend TypeScript/Express em `server.ts`
+- Backend Python/Flask em `server.py`
+
+Observacao:
+- O frontend ativo do projeto fica em `web/src`.
+- O frontend legado do projeto foi removido.
+
+## Como rodar
+
+### Backend Python
+
+Instale as dependencias:
+
+```bash
+pip install -r requirements.txt
+```
+
+Se quiser transcricao local sem depender de cota do Gemini/OpenAI, instale tambem o `ffmpeg` no sistema e use o provider `whisper_local`.
+
+Depois suba o servidor:
+
+```bash
+python server.py
+```
+
+Ou pelo script do projeto:
+
+```bash
+npm run backend:py
+```
+
+O backend Python sobe por padrao em `http://localhost:3002`.
+
+## Endpoints principais
+
+- `GET /api/health`
+- `POST /api/chat`
+- `POST /api/transcribe`
+- `POST /api/tts`
+- `GET /api/brain/status`
+- `GET /api/brain/knowledge`
+- `POST /api/brain/knowledge`
+- `GET /api/brain/connectors`
+- `POST /api/brain/connectors`
+- `POST /api/brain/connectors/invoke`
+
+## Variaveis de ambiente
+
+Crie um `.env` na raiz com base em `.env.example`.
+
+Campos principais:
+
+- `GEMINI_API_KEY`
+- `OPENAI_API_KEY`
+- `LLAMA_API_BASE_URL`
+- `LLAMA_MODEL`
+- `AI_PROVIDER`
+- `PORT`
+- `AURA_DEFAULT_LOCATION`
+- `AURA_KNOWLEDGE_FILE`
+- `AURA_API_CONNECTORS_FILE`
+
+Campos opcionais:
+
+- `LLAMA_API_KEY`
+- `LLAMA_TEMPERATURE`
+- `LLAMA_MAX_OUTPUT_TOKENS`
+- `EDGE_TTS_*`
+- `ELEVENLABS_*`
+- `TRANSKRIPTOR_*`
+- `WHISPER_*`
+- `HOME_ASSISTANT_*`
+
+Para usar Llama, configure um endpoint OpenAI-compatible no backend, por exemplo um servidor local do Llama Stack, vLLM ou equivalente.
+
+## Treinamento da Aura
+
+Para alimentar a Aura com informacoes novas e conectores de API, veja:
+
+- `docs/treinamento-da-aura.md`
+- `data/aura_knowledge.json`
+- `data/aura_api_connectors.json`

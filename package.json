@@ -1,0 +1,14 @@
+{
+  "name": "auramind-core",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "pnpm --dir web dev",
+    "build": "pnpm --dir web build",
+    "web:dev": "pnpm --dir web dev",
+    "web:build": "pnpm --dir web build",
+    "server:ts": "npm --prefix server run backend:ts",
+    "server:py": "npm --prefix server run backend:py",
+    "server:typecheck": "npm --prefix server run backend:typecheck"
+  }
+}

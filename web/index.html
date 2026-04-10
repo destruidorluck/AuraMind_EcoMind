@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Auramind</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Michroma&display=swap" rel="stylesheet">
+    <link rel="shortcut icon" href="/src/imports/logo-light.png" type="image/x-icon">
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <div vw class="enabled">
+      <div vw-access-button class="active"></div>
+      <div vw-plugin-wrapper>
+        <div class="vw-plugin-top-wrapper"></div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var script = document.createElement("script");
+        script.src = "https://vlibras.gov.br/app/vlibras-plugin.js";
+        script.async = true;
+        script.onload = function () {
+          if (window.VLibras) {
+            new window.VLibras.Widget("https://vlibras.gov.br/app");
+          }
+        };
+        document.body.appendChild(script);
+      })();
+    </script>
+
+    <script
+      src="https://cdn.userway.org/widget.js"
+      data-account="kQkCAyFa5j"
+      data-position="2"
+      data-size="small"
+    ></script>
+    
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

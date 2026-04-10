@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="notionTitle">
+  <title id="notionTitle">Notion</title>
+  <rect width="256" height="256" rx="56" fill="#ffffff"/>
+  <rect x="30" y="30" width="196" height="196" rx="24" fill="#ffffff" stroke="#111111" stroke-width="14"/>
+  <path fill="#111111" d="M84 177V79h30l56 70V79h20v98h-28l-58-74v74z"/>
+</svg>

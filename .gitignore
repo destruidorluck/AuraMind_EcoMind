@@ -1,0 +1,36 @@
+# Python & IA
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+server/.env
+server/.venv/
+
+# Node/Frontend
+node_modules/
+web/node_modules/
+server/node_modules/
+web/dist/
+dist/
+.eslintcache
+.vite/
+.pnpm-store/
+
+# Hardware (PlatformIO/Arduino)
+.pio/
+.vscode/
+
+# Banco de Dados e Logs
+*.log
+*.sql
+*.db
+
+# Ambiente local
+.env
+.env.local
+.DS_Store
