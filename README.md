@@ -5,46 +5,106 @@
 # ✨ AuraMind Core
 ### *Eco Mind: A Luz do Seu Pensamento*
 
-Plataforma integrada de Inteligência Artificial e automação residencial, unificando hardware, software e experiência do usuário em um único ecossistema. Transforme a sua rotina com IA de ponta em um design impecável.
+Plataforma integrada de Inteligência Artificial e automação residencial, unificando hardware, software e experiência do usuário em um único ecossistema.
 
 <p align="center">
-  <a href="#-tecnologias">Tecnologias</a> •
-  <a href="#-tutorial-rápido-como-iniciar">Como Iniciar</a> •
-  <a href="#-checklist-de-funcionamento">Checklist</a> •
-  <a href="#-solução-de-problemas">Troubleshooting</a>
+  <a href="#-tecnologias-e-ferramentas">Tecnologias</a> •
+  <a href="#-arquitetura-e-infraestrutura">Arquitetura</a> •
+  <a href="#-tutorial-de-inicialização">Como Iniciar</a> •
+  <a href="#-design-e-prototipagem">Design</a>
 </p>
 
 </div>
 
 ---
 
-## 🧠 Visão Geral
+## 🛠️ Tecnologias e Ferramentas
 
-Esta página foi feita para orientar a inicialização do sistema AuraMind de forma simples e direta, sem a necessidade de alterações complexas no código. 
-
-O fluxo principal atual utiliza uma arquitetura híbrida dividida entre:
-- **Frontend:** React + Vite (Porta `5173`)
-- **Backend:** Python + Flask (Porta `3002`)
-- **Inteligência Artificial:** Gemini API (Endpoint `/api/chat`)
-
----
-
-## 🛠️ Tecnologias
-
-<div align="center">
+### **Software & Interface**
+<div align="left">
   <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=react,vite,js,python,flask,nodejs" alt="Tech Stack" />
+    <img src="https://skillicons.dev/icons?i=react,vite,ts,tailwind,html,css,js" alt="Frontend Tech" />
   </a>
 </div>
-<br>
+
+### **Inteligência & Backend**
+<div align="left">
+  <a href="https://skillicons.dev">
+    <img src="https://skillicons.dev/icons?i=python,flask,nodejs,supabase" alt="Backend Tech" />
+  </a>
+  <img src="https://img.shields.io/badge/Gemini_AI-8E75B2?style=for-the-badge&logo=googlebard&logoColor=white" alt="Gemini AI" />
+</div>
+
+### **Hardware & IoT (Em breve)**
+<div align="left">
+  <a href="https://skillicons.dev">
+    <img src="https://skillicons.dev/icons?i=cpp,arduino" alt="IoT Tech" />
+  </a>
+  <img src="https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white" alt="ESP32" />
+</div>
 
 ---
 
-## 🚀 Tutorial Rápido: Como Iniciar
+## 🏗️ Arquitetura e Infraestrutura
 
-Siga o passo a passo abaixo para rodar o projeto localmente.
+O AuraMind é construído sobre uma base moderna e escalável:
+- **Banco de Dados:** [Supabase](https://supabase.com/) para autenticação e persistência de dados em tempo real.
+- **Design:** Prototipado integralmente no **Figma**, focado em UX/UI intuitiva.
+- **Desenvolvimento:** Otimizado para **VS Code** com suporte total a **TypeScript**.
 
-### 1️⃣ Abra a pasta do projeto
-No seu terminal, navegue até a pasta raiz do projeto backend do AuraMind. Todos os comandos a seguir devem partir deste diretório.
+---
+
+## 🚀 Tutorial de Inicialização
+
+Siga os passos abaixo para rodar o projeto localmente.
+
+### 1️⃣ Preparação do Ambiente
+Abra o seu terminal na pasta raiz do projeto:
 ```bash
-cd c:\Users\LUCAS\Documents\Fatec\Aura\front_Aura_Mind\AuraMind_Backend\aura-backend
+cd c:\Users\LUCAS\Documents\Fatec\Aura\front_Aura_Mind
+2️⃣ Subindo o Backend (Cérebro da IA)
+Navegue até a pasta específica do servidor Python:
+
+Bash
+# Entre na pasta do backend
+cd AuraMind_Backend/aura-backend
+
+# Instale as dependências
+pip install -r requirements.txt
+
+# Inicie o servidor
+python server.py
+Certifique-se de ter o arquivo .env com sua GEMINI_API_KEY nesta pasta.
+
+3️⃣ Subindo o Frontend (Interface Web)
+Abra um novo terminal na pasta raiz (front_Aura_Mind):
+
+Bash
+# Instale as dependências do React
+npm install
+
+# Inicie o modo de desenvolvimento
+npm run dev
+4️⃣ Acesse a Plataforma
+Com ambos os terminais ativos:
+👉 Frontend: http://localhost:5173
+
+👉 Status do Backend: http://localhost:3002/api/health
+
+🎨 Design e Prototipagem
+O AuraMind utiliza uma identidade visual futurista (roxo profundo e ciano neon).
+
+[x] Interface Web: Totalmente responsiva com Tailwind CSS.
+
+[x] Dashboards: Prontos para visualização de dados IoT.
+
+[x] Acessibilidade: Foco em redução de carga cognitiva.
+
+✅ Checklist de Funcionamento
+[x] Arquivo .env configurado.
+
+[x] Autenticação via Supabase ativa.
+
+[x] Backend Python operando na porta 3002.
+
+[x] Frontend React operando na porta 5173.
