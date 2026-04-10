@@ -30,9 +30,9 @@ Plataforma integrada de Inteligência Artificial e automação residencial, unif
 ### **Inteligência & Backend**
 <div align="left">
   <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=python,flask,nodejs,supabase" alt="Backend Tech" />
+    <img src="https://skillicons.dev/icons?i=python,flask,nodejs,supabase,gcp" alt="Backend Tech" />
   </a>
-  <img src="https://img.shields.io/badge/Gemini_AI-8E75B2?style=for-the-badge&logo=googlebard&logoColor=white" alt="Gemini AI" />
+ <img src="https://img.shields.io/badge/Google_Gemini_AI-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Gemini AI" />
 </div>
 
 ### **Hardware & IoT (Em breve)**
