@@ -10,5 +10,10 @@
     "server:ts": "npm --prefix server run backend:ts",
     "server:py": "npm --prefix server run backend:py",
     "server:typecheck": "npm --prefix server run backend:typecheck"
+  },
+  "pnpm": {
+    "overrides": {
+      "vite": "6.3.5"
+    }
   }
 }
