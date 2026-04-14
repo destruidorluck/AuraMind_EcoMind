@@ -10,7 +10,7 @@ import zoomLogo from "../../imports/integrations/zoom.svg";
 
 export function Features() {
   const { isDarkMode } = useDarkMode();
-  const [selectedFeatureIndex, setSelectedFeatureIndex] = useState(0);
+  const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState<number | null>(0);
 
   const features = [
     {
@@ -123,6 +123,9 @@ export function Features() {
           <p className={`text-xl max-w-3xl mx-auto ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>
             Descubra todas as funcionalidades que tornam a Aura-Mind a melhor escolha para otimizar seu trabalho e vida pessoal
           </p>
+          <p className={`mt-4 text-sm max-w-2xl mx-auto ${isDarkMode ? 'text-gray-500' : 'text-slate-500'}`}>
+            Esses cards são informativos — passe o mouse sobre um recurso para ver mais detalhes no painel abaixo. Não há clique ou ação de navegação aqui.
+          </p>
         </div>
 
         {/* Features Grid */}
@@ -130,11 +133,12 @@ export function Features() {
           {features.map((feature, index) => (
             <div
               key={index}
-              onMouseEnter={() => setSelectedFeatureIndex(index)}
-              className={`p-8 rounded-3xl border transition-transform duration-300 ease-out ${
+              onMouseEnter={() => setHoveredFeatureIndex(index)}
+              onMouseLeave={() => setHoveredFeatureIndex(null)}
+              className={`p-8 rounded-3xl border select-none cursor-default transition-colors duration-300 ease-out ${
                 isDarkMode
-                  ? 'bg-gray-800 border-gray-700 hover:scale-[1.01] hover:border-blue-500'
-                  : 'bg-white/95 border-blue-100 hover:scale-[1.01] hover:border-blue-300'
+                  ? 'bg-gray-800 border-gray-700 hover:bg-gray-800/95'
+                  : 'bg-white/95 border-blue-100 hover:bg-blue-50'
               }`}
             >
               <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${feature.color} flex items-center justify-center mb-6 shadow-lg`}>
@@ -142,41 +146,23 @@ export function Features() {
               </div>
               <h3 className={`text-2xl font-semibold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{feature.title}</h3>
               <p className={`leading-relaxed ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>{feature.description}</p>
+              {hoveredFeatureIndex === index && (
+                <div className={`mt-6 rounded-3xl border px-4 py-4 ${isDarkMode ? 'border-gray-700 bg-gray-900/80' : 'border-blue-100 bg-blue-50/80'}`}>
+                  <p className={`text-sm font-semibold mb-3 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
+                    Mais sobre este recurso
+                  </p>
+                  <ul className={`space-y-3 ${isDarkMode ? 'text-gray-300' : 'text-slate-700'}`}>
+                    {feature.details.map((detail, detailIndex) => (
+                      <li key={detailIndex} className="flex gap-3 items-start">
+                        <span className={`mt-1 w-2 h-2 rounded-full ${isDarkMode ? 'bg-blue-400' : 'bg-blue-600'}`} />
+                        <span>{detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           ))}
-        </div>
-
-        <div className={`rounded-3xl p-8 mb-20 border ${
-          isDarkMode
-            ? 'bg-gray-900 border-gray-700 shadow-[0_20px_60px_rgba(0,0,0,0.25)]'
-            : 'bg-white border-blue-100 shadow-[0_18px_40px_rgba(37,99,235,0.12)]'
-        }`}>
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div>
-              <p className={`text-sm uppercase tracking-[0.2em] font-semibold mb-3 ${isDarkMode ? 'text-blue-300' : 'text-blue-600'}`}>
-                Detalhes do Recurso
-              </p>
-              <h2 className={`text-3xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                {features[selectedFeatureIndex].title}
-              </h2>
-              <p className={`mt-3 max-w-2xl ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>
-                {features[selectedFeatureIndex].description}
-              </p>
-            </div>
-            <div className={`px-4 py-3 rounded-3xl border ${isDarkMode ? 'border-gray-800 bg-gray-950/60' : 'border-blue-100 bg-blue-50/80'} w-full lg:w-auto`}>
-              <p className={`text-sm font-semibold mb-3 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
-                O que este recurso faz
-              </p>
-              <ul className={`space-y-3 ${isDarkMode ? 'text-gray-300' : 'text-slate-700'}`}>
-                {features[selectedFeatureIndex].details.map((detail, detailIndex) => (
-                  <li key={detailIndex} className="flex gap-3 items-start">
-                    <span className={`mt-1 w-2 h-2 rounded-full ${isDarkMode ? 'bg-blue-400' : 'bg-blue-600'}`} />
-                    <span>{detail}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
         </div>
 
         {/* Integration Section */}
