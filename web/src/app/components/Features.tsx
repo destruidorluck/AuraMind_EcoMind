@@ -10,7 +10,7 @@ import zoomLogo from "../../imports/integrations/zoom.svg";
 
 export function Features() {
   const { isDarkMode } = useDarkMode();
-  const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState<number | null>(0);
+  const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState<number | null>(null); // Mudei o inicial para null para não abrir o primeiro por padrão
 
   const features = [
     {
@@ -129,40 +129,61 @@ export function Features() {
         </div>
 
         {/* Features Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8 mb-10">
-          {features.map((feature, index) => (
-            <div
-              key={index}
-              onMouseEnter={() => setHoveredFeatureIndex(index)}
-              onMouseLeave={() => setHoveredFeatureIndex(null)}
-              className={`p-8 rounded-3xl border select-none cursor-default transition-colors duration-300 ease-out ${
-                isDarkMode
-                  ? 'bg-gray-800 border-gray-700 hover:bg-gray-800/95'
-                  : 'bg-white/95 border-blue-100 hover:bg-blue-50'
-              }`}
-            >
-              <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${feature.color} flex items-center justify-center mb-6 shadow-lg`}>
-                <feature.icon className="w-7 h-7 text-white" />
-              </div>
-              <h3 className={`text-2xl font-semibold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{feature.title}</h3>
-              <p className={`leading-relaxed ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>{feature.description}</p>
-              {hoveredFeatureIndex === index && (
-                <div className={`mt-6 rounded-3xl border px-4 py-4 ${isDarkMode ? 'border-gray-700 bg-gray-900/80' : 'border-blue-100 bg-blue-50/80'}`}>
-                  <p className={`text-sm font-semibold mb-3 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
-                    Mais sobre este recurso
-                  </p>
-                  <ul className={`space-y-3 ${isDarkMode ? 'text-gray-300' : 'text-slate-700'}`}>
-                    {feature.details.map((detail, detailIndex) => (
-                      <li key={detailIndex} className="flex gap-3 items-start">
-                        <span className={`mt-1 w-2 h-2 rounded-full ${isDarkMode ? 'bg-blue-400' : 'bg-blue-600'}`} />
-                        <span>{detail}</span>
-                      </li>
-                    ))}
-                  </ul>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8 mb-10 group">
+          {features.map((feature, index) => {
+            const isHovered = hoveredFeatureIndex === index;
+            const anyHovered = hoveredFeatureIndex !== null;
+
+            return (
+              <div
+                key={index}
+                onMouseEnter={() => setHoveredFeatureIndex(index)}
+                onMouseLeave={() => setHoveredFeatureIndex(null)}
+                className={`p-8 rounded-3xl border select-none cursor-default transition-all duration-500 ease-out relative ${
+                  isHovered
+                    ? `scale-[1.03] shadow-2xl z-10 ${
+                        isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-blue-300'
+                      }`
+                    : `${
+                        anyHovered ? 'opacity-60 scale-[0.98]' : 'opacity-100 scale-100'
+                      } shadow-sm z-0 ${
+                        isDarkMode ? 'bg-gray-800/90 border-gray-700' : 'bg-white/95 border-blue-100'
+                      }`
+                }`}
+              >
+                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${feature.color} flex items-center justify-center mb-6 shadow-lg`}>
+                  <feature.icon className="w-7 h-7 text-white" />
                 </div>
-              )}
-            </div>
-          ))}
+                <h3 className={`text-2xl font-semibold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{feature.title}</h3>
+                <p className={`leading-relaxed transition-colors duration-300 ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
+                  {feature.description}
+                </p>
+                
+                {/* Detalhes Animados com CSS Grid */}
+                <div
+                  className={`grid transition-all duration-500 ease-out ${
+                    isHovered ? 'grid-rows-[1fr] opacity-100 mt-6' : 'grid-rows-[0fr] opacity-0 mt-0'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className={`rounded-3xl border px-5 py-5 ${isDarkMode ? 'border-gray-700 bg-gray-900/80' : 'border-blue-100 bg-blue-50/80'}`}>
+                      <p className={`text-sm font-semibold mb-3 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
+                        Mais sobre este recurso
+                      </p>
+                      <ul className={`space-y-3 ${isDarkMode ? 'text-gray-300' : 'text-slate-700'}`}>
+                        {feature.details.map((detail, detailIndex) => (
+                          <li key={detailIndex} className="flex gap-3 items-start">
+                            <span className={`mt-[6px] min-w-[8px] h-2 rounded-full ${isDarkMode ? 'bg-blue-400' : 'bg-blue-600'}`} />
+                            <span className="text-sm leading-relaxed">{detail}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Integration Section */}
@@ -184,7 +205,7 @@ export function Features() {
                 className={`rounded-2xl border p-5 ${
                   isDarkMode
                     ? 'bg-gray-700/70 border-gray-600'
-                    : 'bg-white border-blue-100'
+                    : 'bg-white border-blue-100 hover:shadow-md transition-shadow'
                 }`}
               >
                 <div className="w-14 h-14 mx-auto mb-3 rounded-xl bg-white flex items-center justify-center p-2 shadow-sm">
