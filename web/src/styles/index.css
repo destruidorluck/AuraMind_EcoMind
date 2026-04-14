@@ -3,7 +3,7 @@
 @import './theme.css';
 
 /* =========================
-   VARIÁVEIS GLOBAIS
+   VARIÁVEIS
 ========================= */
 :root {
   --a11y-userway-right: max(1.35rem, calc(1.35rem + env(safe-area-inset-right)));
@@ -11,12 +11,10 @@
 
   --a11y-vlibras-right: calc(var(--a11y-userway-right) + 4rem);
   --a11y-vlibras-top: 60%;
-
-  --a11y-vlibras-scale: 1;
 }
 
 /* =========================
-   RESET BÁSICO
+   RESET
 ========================= */
 html {
   -webkit-text-size-adjust: 100%;
@@ -44,7 +42,7 @@ textarea {
 }
 
 /* =========================
-   USERWAY (ÂNCORA PRINCIPAL)
+   USERWAY
 ========================= */
 #userwayAccessibilityIcon {
   position: fixed !important;
@@ -54,23 +52,13 @@ textarea {
   transform: translateY(-50%) !important;
 
   z-index: 2147483001 !important;
-
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-
-  visibility: visible !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
 }
 
 /* =========================
-   VLIBRAS (CORRIGIDO)
-   -> aplica no container inteiro
+   VLIBRAS (FORMA CORRETA)
+   ⚠️ NÃO MEXER NO CONTAINER
 ========================= */
-[vw],
-.vpw-widget,
-.vpw-container {
+[vw-access-button] {
   position: fixed !important;
 
   top: var(--a11y-vlibras-top) !important;
@@ -79,51 +67,23 @@ textarea {
   left: auto !important;
   bottom: auto !important;
 
-  transform: scale(var(--a11y-vlibras-scale)) !important;
-  transform-origin: center right !important;
-
   z-index: 2147483000 !important;
 }
 
-/* botão interno */
-[vw-access-button] {
-  position: relative !important;
-}
-
 /* =========================
-   RESPONSIVIDADE
+   RESPONSIVO
 ========================= */
-
-/* Tablets e menores */
 @media (max-width: 820px) {
   :root {
     --a11y-userway-right: max(1rem, calc(1rem + env(safe-area-inset-right)));
-    --a11y-userway-top: 60%;
 
-    /* VLibras vai para baixo do UserWay */
     --a11y-vlibras-right: var(--a11y-userway-right);
     --a11y-vlibras-top: calc(var(--a11y-userway-top) + 4.5rem);
   }
 }
 
-/* Mobile pequeno */
 @media (max-width: 390px) {
   :root {
-    --a11y-userway-right: max(0.9rem, calc(0.9rem + env(safe-area-inset-right)));
-
     --a11y-vlibras-top: calc(var(--a11y-userway-top) + 4.2rem);
   }
 }
-
-/* =========================
-   FALLBACK (opcional - mais estável)
-   Descomente se quiser evitar QUALQUER conflito
-========================= */
-/*
-[vw] {
-  top: auto !important;
-  bottom: 2rem !important;
-  right: 1.5rem !important;
-  transform: none !important;
-}
-*/
