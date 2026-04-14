@@ -1,5 +1,5 @@
 import { useSearchParams, Link } from "react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CreditCard,
   Check,
@@ -10,6 +10,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useDarkMode } from "../context/DarkModeContext";
+import { useAuth } from "../context/AuthContext";
 import logoAuraMind from "../../imports/logo-light.png";
 
 type PaymentMethod = "credit-card" | "pix" | "boleto";
@@ -150,6 +151,7 @@ const isValidExpiry = (value: string) => {
 export function Checkout() {
   const [searchParams] = useSearchParams();
   const { isDarkMode } = useDarkMode();
+  const { user, isAuthenticated } = useAuth();
 
   const planName = searchParams.get("plan") || "Aura Plus";
   const parsedPlanPrice = parseCurrencyParam(searchParams.get("price"));
@@ -182,6 +184,24 @@ export function Checkout() {
   const [cardErrors, setCardErrors] = useState<Partial<Record<keyof CardData, string>>>({});
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [checkoutPayload, setCheckoutPayload] = useState<CheckoutPayload | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      return;
+    }
+
+    const userEmail = user.email.includes("@") ? user.email : "";
+
+    setDeliveryData((previous) => ({
+      name: previous.name || user.name || "",
+      email: previous.email || userEmail,
+      phone: previous.phone || user.phone || "",
+      address: previous.address || user.address || "",
+      city: previous.city || user.city || "",
+      state: previous.state || user.state || "",
+      cep: previous.cep || user.cep || "",
+    }));
+  }, [isAuthenticated, user]);
 
   const inputClass = (hasError: boolean) =>
     `w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${

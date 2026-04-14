@@ -33,7 +33,12 @@
           return;
         }
 
-        new window.VLibras.Widget(rootPath);
+        new window.VLibras.Widget({
+          rootPath: rootPath,
+          position: "BR",
+          avatar: "icaro",
+          opacity: 1,
+        });
         window.__auramindVlibrasInitialized = true;
       };
 

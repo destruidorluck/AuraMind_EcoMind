@@ -35,6 +35,9 @@ type Feedback = {
 type ProfileExtras = {
   phone: string;
   address: string;
+  city: string;
+  state: string;
+  cep: string;
 };
 
 const sectionTitles: Record<AccountSection, string> = {
@@ -59,6 +62,8 @@ const PROFILE_EXTRAS_STORAGE_PREFIX = "auramind_profile_extras";
 
 const safeTrim = (value: string) => value.trim();
 const normalizePhone = (value: string) => value.replace(/[^\d()+\-\s]/g, "").slice(0, 20);
+const normalizeStateCode = (value: string) => value.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 2);
+const normalizeCep = (value: string) => value.replace(/\D/g, "").slice(0, 8).replace(/(\d{5})(\d{1,3})/, "$1-$2");
 
 export function Account() {
   const { isDarkMode } = useDarkMode();
@@ -71,6 +76,9 @@ export function Account() {
   const [profileName, setProfileName] = useState("");
   const [profilePhone, setProfilePhone] = useState("");
   const [profileAddress, setProfileAddress] = useState("");
+  const [profileCity, setProfileCity] = useState("");
+  const [profileState, setProfileState] = useState("");
+  const [profileCep, setProfileCep] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -88,6 +96,9 @@ export function Account() {
     if (!extrasStorageKey) {
       setProfilePhone("");
       setProfileAddress("");
+      setProfileCity("");
+      setProfileState("");
+      setProfileCep("");
       return;
     }
 
@@ -95,6 +106,9 @@ export function Account() {
     if (!stored) {
       setProfilePhone("");
       setProfileAddress("");
+      setProfileCity("");
+      setProfileState("");
+      setProfileCep("");
       return;
     }
 
@@ -102,9 +116,15 @@ export function Account() {
       const parsed = JSON.parse(stored) as ProfileExtras;
       setProfilePhone(parsed.phone || "");
       setProfileAddress(parsed.address || "");
+      setProfileCity(parsed.city || "");
+      setProfileState(parsed.state || "");
+      setProfileCep(parsed.cep || "");
     } catch {
       setProfilePhone("");
       setProfileAddress("");
+      setProfileCity("");
+      setProfileState("");
+      setProfileCep("");
     }
   }, [extrasStorageKey]);
 
@@ -134,12 +154,25 @@ export function Account() {
 
         setProfilePhone(profile.phone || "");
         setProfileAddress(profile.address || "");
+        setProfileCity(profile.city || "");
+        setProfileState(profile.state || "");
+        setProfileCep(profile.cep || "");
+        updateUserProfile({
+          phone: profile.phone || null,
+          address: profile.address || null,
+          city: profile.city || null,
+          state: profile.state || null,
+          cep: profile.cep || null,
+        });
 
         localStorage.setItem(
           extrasStorageKey,
           JSON.stringify({
             phone: profile.phone || "",
             address: profile.address || "",
+            city: profile.city || "",
+            state: profile.state || "",
+            cep: profile.cep || "",
           }),
         );
       })
@@ -236,13 +269,27 @@ export function Account() {
       const extras: ProfileExtras = {
         phone: normalizePhone(profilePhone),
         address: safeTrim(profileAddress),
+        city: safeTrim(profileCity),
+        state: normalizeStateCode(profileState),
+        cep: normalizeCep(profileCep),
       };
       localStorage.setItem(extrasStorageKey, JSON.stringify(extras));
+      updateUserProfile({
+        name: normalizedName,
+        phone: extras.phone || null,
+        address: extras.address || null,
+        city: extras.city || null,
+        state: extras.state || null,
+        cep: extras.cep || null,
+      });
 
       const dbResult = await updateProfileRecord(user.id, {
         full_name: normalizedName,
         phone: extras.phone || null,
         address: extras.address || null,
+        city: extras.city || null,
+        state: extras.state || null,
+        cep: extras.cep || null,
       });
 
       if (dbResult.warning) {
@@ -345,6 +392,48 @@ export function Account() {
                   value={profileAddress}
                   onChange={(e) => setProfileAddress(e.target.value)}
                   placeholder="Rua, numero, bairro"
+                  className={`w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
+                    isDarkMode
+                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
+                      : "bg-white border-blue-100 text-slate-900 focus:border-blue-500 focus:shadow-[0_0_0_4px_rgba(59,130,246,0.15)]"
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>Cidade</label>
+                <input
+                  type="text"
+                  value={profileCity}
+                  onChange={(e) => setProfileCity(e.target.value)}
+                  placeholder="Sao Paulo"
+                  className={`w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
+                    isDarkMode
+                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
+                      : "bg-white border-blue-100 text-slate-900 focus:border-blue-500 focus:shadow-[0_0_0_4px_rgba(59,130,246,0.15)]"
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>Estado</label>
+                <input
+                  type="text"
+                  value={profileState}
+                  onChange={(e) => setProfileState(normalizeStateCode(e.target.value))}
+                  placeholder="SP"
+                  className={`w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
+                    isDarkMode
+                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
+                      : "bg-white border-blue-100 text-slate-900 focus:border-blue-500 focus:shadow-[0_0_0_4px_rgba(59,130,246,0.15)]"
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>CEP</label>
+                <input
+                  type="text"
+                  value={profileCep}
+                  onChange={(e) => setProfileCep(normalizeCep(e.target.value))}
+                  placeholder="00000-000"
                   className={`w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                     isDarkMode
                       ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
@@ -515,7 +604,7 @@ export function Account() {
             {renderSectionContent()}
 
             {section !== "conta" && (
-              <div className="grid sm:grid-cols-2 gap-4 mt-6">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
                 <div className={`rounded-xl p-4 border ${isDarkMode ? "border-gray-700 bg-gray-900/30" : "border-blue-100 bg-white"}`}>
                   <p className={`text-xs uppercase tracking-wide ${isDarkMode ? "text-gray-400" : "text-slate-500"}`}>Telefone</p>
                   <p className={`mt-2 font-medium ${isDarkMode ? "text-white" : "text-slate-900"}`}>{profilePhone || "Nao configurado"}</p>
@@ -523,6 +612,16 @@ export function Account() {
                 <div className={`rounded-xl p-4 border ${isDarkMode ? "border-gray-700 bg-gray-900/30" : "border-blue-100 bg-white"}`}>
                   <p className={`text-xs uppercase tracking-wide ${isDarkMode ? "text-gray-400" : "text-slate-500"}`}>Endereco principal</p>
                   <p className={`mt-2 font-medium ${isDarkMode ? "text-white" : "text-slate-900"}`}>{profileAddress || "Nao configurado"}</p>
+                </div>
+                <div className={`rounded-xl p-4 border ${isDarkMode ? "border-gray-700 bg-gray-900/30" : "border-blue-100 bg-white"}`}>
+                  <p className={`text-xs uppercase tracking-wide ${isDarkMode ? "text-gray-400" : "text-slate-500"}`}>Cidade e estado</p>
+                  <p className={`mt-2 font-medium ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+                    {profileCity || profileState ? `${profileCity || "Cidade"}${profileState ? `, ${profileState}` : ""}` : "Nao configurado"}
+                  </p>
+                </div>
+                <div className={`rounded-xl p-4 border ${isDarkMode ? "border-gray-700 bg-gray-900/30" : "border-blue-100 bg-white"}`}>
+                  <p className={`text-xs uppercase tracking-wide ${isDarkMode ? "text-gray-400" : "text-slate-500"}`}>CEP</p>
+                  <p className={`mt-2 font-medium ${isDarkMode ? "text-white" : "text-slate-900"}`}>{profileCep || "Nao configurado"}</p>
                 </div>
               </div>
             )}

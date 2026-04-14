@@ -32,6 +32,20 @@ export function Layout() {
   const { isDarkMode, toggleDarkMode } = useDarkMode();
   const { user, isAuthenticated, isLoadingAuth, logout } = useAuth();
 
+  const accountLinks = isAuthenticated
+    ? [
+        { label: "Minha conta", href: "/conta?secao=conta" },
+        { label: "Pedidos", href: "/conta?secao=pedidos" },
+        { label: "Pagamentos", href: "/conta?secao=pagamentos" },
+        { label: "Assinaturas", href: "/conta?secao=assinaturas" },
+      ]
+    : [
+        { label: "Cadastrar-se", href: "/registro" },
+        { label: "Entrar", href: "/login" },
+        { label: "Minha conta", href: "/conta?secao=conta" },
+        { label: "Assinaturas", href: "/conta?secao=assinaturas" },
+      ];
+
   const navigation = [
     { name: "Inicio", href: "/" },
     { name: "Recursos", href: "/recursos" },
@@ -43,12 +57,7 @@ export function Layout() {
   const footerSections = [
     {
       title: "Sua conta",
-      links: [
-        { label: "Cadastrar-se", href: "/registro" },
-        { label: "Entrar", href: "/login" },
-        { label: "Minha conta", href: "/conta?secao=conta" },
-        { label: "Assinaturas", href: "/conta?secao=assinaturas" },
-      ],
+      links: accountLinks,
     },
     {
       title: "Descobrir",
@@ -493,13 +502,15 @@ export function Layout() {
               </p>
             </div>
 
-            <Link
-              to="/registro"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-5 py-3 text-sm font-semibold text-white transition-[background-color,box-shadow,transform] duration-200 hover:from-purple-700 hover:to-blue-700"
-            >
-              Criar conta gratuita
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            {!isLoadingAuth && (
+              <Link
+                to={isAuthenticated ? "/conta?secao=conta" : "/registro"}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-5 py-3 text-sm font-semibold text-white transition-[background-color,box-shadow,transform] duration-200 hover:from-purple-700 hover:to-blue-700"
+              >
+                {isAuthenticated ? "Abrir minha conta" : "Criar conta gratuita"}
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4">

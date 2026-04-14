@@ -13,6 +13,10 @@ type AuthUser = {
   avatarUrl: string;
   provider: AuthProvider;
   phone: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  cep: string | null;
 };
 
 type RegisterResult = {
@@ -29,7 +33,7 @@ type AuthContextValue = {
   requestPhoneOtp: (phone: string) => Promise<string>;
   verifyPhoneOtp: (phone: string, token: string) => Promise<AuthUser>;
   loginWithProvider: (provider: OAuthAuthProvider) => Promise<void>;
-  updateUserProfile: (updates: Partial<Pick<AuthUser, "name" | "avatarUrl">>) => void;
+  updateUserProfile: (updates: Partial<Pick<AuthUser, "name" | "avatarUrl" | "phone" | "address" | "city" | "state" | "cep">>) => void;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
 };
@@ -168,6 +172,10 @@ const buildAuthUser = (supabaseUser: SupabaseUser, profile?: SupabaseProfileReco
     avatarUrl,
     provider,
     phone: profile?.phone || supabaseUser.phone || null,
+    address: profile?.address || null,
+    city: profile?.city || null,
+    state: profile?.state || null,
+    cep: profile?.cep || null,
   };
 };
 
@@ -180,6 +188,10 @@ const toProfilePayload = (supabaseUser: SupabaseUser, profile?: SupabaseProfileR
     email: supabaseUser.email ? normalizeEmail(supabaseUser.email) : profile?.email || null,
     full_name: nextName,
     phone: supabaseUser.phone || profile?.phone || null,
+    address: profile?.address || null,
+    city: profile?.city || null,
+    state: profile?.state || null,
+    cep: profile?.cep || null,
     avatar_url: nextAvatarUrl,
     provider,
   };
@@ -194,6 +206,10 @@ const profileNeedsSync = (profile: SupabaseProfileRecord | null, payload: Return
     profile.email !== payload.email ||
     profile.full_name !== payload.full_name ||
     profile.phone !== payload.phone ||
+    profile.address !== payload.address ||
+    profile.city !== payload.city ||
+    profile.state !== payload.state ||
+    profile.cep !== payload.cep ||
     profile.avatar_url !== payload.avatar_url ||
     profile.provider !== payload.provider
   );
@@ -449,7 +465,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoadingAuth(false);
   };
 
-  const updateUserProfile = (updates: Partial<Pick<AuthUser, "name" | "avatarUrl">>) => {
+  const updateUserProfile = (updates: Partial<Pick<AuthUser, "name" | "avatarUrl" | "phone" | "address" | "city" | "state" | "cep">>) => {
     setUser((previousUser) => {
       if (!previousUser) return previousUser;
 

@@ -1,15 +1,31 @@
 import { Mail, Phone, Send } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDarkMode } from "../context/DarkModeContext";
+import { useAuth } from "../context/AuthContext";
 
 export function Contact() {
   const { isDarkMode } = useDarkMode();
+  const { user, isAuthenticated } = useAuth();
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     subject: "",
     message: "",
   });
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      return;
+    }
+
+    const userEmail = user.email.includes("@") ? user.email : "";
+
+    setFormData((previous) => ({
+      ...previous,
+      name: previous.name || user.name || "",
+      email: previous.email || userEmail,
+    }));
+  }, [isAuthenticated, user]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

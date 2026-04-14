@@ -21,6 +21,7 @@ import {
   cleanVoiceText,
   processCapturedVoiceInput,
 } from "../services/voiceCapture";
+import { getAuraVisualState, resolveAuraStage } from "../services/auraVisualState";
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -640,6 +641,38 @@ export function Chat() {
     : "bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100";
   const infoClass = isDarkMode ? "text-gray-500" : "text-slate-500";
   const providerSwitchClass = isDarkMode ? "bg-gray-900/70" : "bg-blue-50";
+  const hasConnectionIssue = Boolean(chatError) && isAuraConnectionError(chatError);
+  const hasQuotaIssue = Boolean(chatError) && !hasConnectionIssue && isAuraQuotaError(chatError);
+  const auraStage = resolveAuraStage({
+    hasConnectionIssue,
+    hasQuotaIssue,
+    hasError: Boolean(chatError) && !hasConnectionIssue && !hasQuotaIssue,
+    isRecording,
+    hasTranscript: Boolean(transcriptPreview),
+    isVoiceBusy,
+    isProcessing: loading,
+    isSpeaking,
+  });
+  const auraVisual = getAuraVisualState(auraStage);
+  const auraOrbStyle = {
+    backgroundImage: auraVisual.orbGradient,
+    boxShadow: `0 0 34px ${auraVisual.shadow}`,
+  };
+  const auraCardStyle = {
+    borderColor: auraVisual.border,
+    boxShadow: `0 22px 56px ${auraVisual.shadow}`,
+  };
+  const auraGlowStyle = {
+    background: auraVisual.glow,
+  };
+  const auraStatusPillStyle = {
+    borderColor: auraVisual.border,
+    backgroundColor: auraVisual.ring,
+    color: auraVisual.accent,
+  };
+  const auraInputStyle = isDarkMode
+    ? { boxShadow: `0 18px 44px ${auraVisual.shadow}` }
+    : { borderColor: auraVisual.border, boxShadow: `0 18px 44px ${auraVisual.shadow}` };
 
   return (
     <div
@@ -650,13 +683,18 @@ export function Chat() {
         paddingBottom: "max(1rem, env(safe-area-inset-bottom))",
       }}
     >
-      <div className="mx-auto max-w-4xl">
+      <div className="relative mx-auto max-w-4xl">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-[8%] top-8 h-52 blur-3xl" style={auraGlowStyle} />
         <div className="text-center mb-12">
-          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-r from-purple-600 to-blue-600">
+          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full" style={auraOrbStyle}>
             <Sparkles className="h-10 w-10 text-white" />
           </div>
           <h1 className={`mb-4 text-3xl font-bold sm:text-4xl ${titleClass}`}>Experimente a Aura Mind</h1>
           <p className={subtitleClass}>Converse com a Aura usando o modelo que preferir.</p>
+          <div className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em]" style={auraStatusPillStyle}>
+            <span className={`h-2.5 w-2.5 rounded-full ${auraVisual.pulse ? "animate-pulse" : ""}`} style={{ backgroundColor: auraVisual.accent }} />
+            {auraVisual.label}
+          </div>
           <div className={`mx-auto mt-5 inline-grid grid-cols-2 gap-1 rounded-full p-1 ${providerSwitchClass}`}>
             {auraProviderOptions.map((provider) => (
               <button
@@ -681,6 +719,7 @@ export function Chat() {
 
         <div
           className={`mb-6 min-h-[320px] max-h-[58vh] overflow-y-auto rounded-3xl p-4 backdrop-blur-sm sm:min-h-[400px] sm:max-h-[500px] sm:p-6 ${chatBoxClass}`}
+          style={auraCardStyle}
         >
           <div className="space-y-4">
             {messages.map((item, index) => (
@@ -741,7 +780,7 @@ export function Chat() {
           </div>
         </div>
 
-        <div className={`flex flex-col gap-3 rounded-2xl p-3 backdrop-blur-sm sm:flex-row sm:items-center sm:p-4 ${inputWrapClass}`}>
+        <div className={`flex flex-col gap-3 rounded-2xl p-3 backdrop-blur-sm sm:flex-row sm:items-center sm:p-4 ${inputWrapClass}`} style={auraInputStyle}>
           <input
             type="text"
             value={message}

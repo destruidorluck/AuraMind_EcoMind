@@ -13,6 +13,9 @@ export type SupabaseProfileRecord = {
   full_name: string | null;
   phone: string | null;
   address: string | null;
+  city: string | null;
+  state: string | null;
+  cep: string | null;
   avatar_url: string | null;
   provider: string | null;
   created_at: string | null;
@@ -34,7 +37,7 @@ type UpsertProfileResult = ProfileUpdateResult & {
   profile: SupabaseProfileRecord | null;
 };
 
-const PROFILE_SELECT = "id, email, full_name, phone, address, avatar_url, provider, created_at, updated_at";
+const PROFILE_SELECT = "id, email, full_name, phone, address, city, state, cep, avatar_url, provider, created_at, updated_at";
 const defaultSupabaseUrl = "https://<project-ref>.supabase.co";
 const missingConfigWarning = "Nao foi possivel sincronizar seus dados agora.";
 

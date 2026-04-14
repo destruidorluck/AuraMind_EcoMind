@@ -27,6 +27,7 @@ import {
   cleanVoiceText,
   processCapturedVoiceInput,
 } from "../services/voiceCapture";
+import { getAuraVisualState, resolveAuraStage } from "../services/auraVisualState";
 
 type Message = {
   role: "user" | "assistant";
@@ -647,6 +648,35 @@ export function Home() {
   const chatInputId = "aura-chat-input";
   const chatStatusId = "aura-chat-status";
   const chatLogId = "aura-chat-log";
+  const auraStage = resolveAuraStage({
+    hasConnectionIssue,
+    hasQuotaIssue,
+    hasError: Boolean(chatError) && !hasConnectionIssue && !hasQuotaIssue,
+    isRecording,
+    hasTranscript: Boolean(transcriptPreview),
+    isVoiceBusy,
+    isProcessing: isTyping,
+    isSpeaking,
+  });
+  const auraVisual = getAuraVisualState(auraStage);
+  const auraOrbStyle = {
+    backgroundImage: auraVisual.orbGradient,
+    boxShadow: `0 0 30px ${auraVisual.shadow}`,
+  };
+  const auraHeroGlowStyle = {
+    background: auraVisual.glow,
+  };
+  const auraDemoCardStyle = {
+    borderColor: auraVisual.border,
+    boxShadow: isDarkMode
+      ? `0 0 0 1px ${auraVisual.border}, 0 24px 64px ${auraVisual.shadow}`
+      : `0 24px 64px ${auraVisual.shadow}`,
+  };
+  const auraStatusPillStyle = {
+    borderColor: auraVisual.border,
+    backgroundColor: auraVisual.ring,
+    color: auraVisual.accent,
+  };
   const chatSummaryLabel = transcriptPreview
     ? "Status: Ouvindo…"
     : isRecording
@@ -738,7 +768,7 @@ export function Home() {
             style={{ scale, opacity }}
             className="relative z-10 mt-2 flex min-w-0 w-full items-center justify-center min-[1180px]:mt-0 min-[1180px]:justify-self-end"
           >
-            <div className="absolute h-[85%] w-[85%] rounded-full bg-gradient-to-tr from-blue-600/25 via-cyan-500/20 to-purple-600/25 blur-[110px]" />
+            <div className="absolute h-[85%] w-[85%] rounded-full blur-[110px]" style={auraHeroGlowStyle} />
             <img
               src={aparelhoMetalico}
               alt="Aparelho Eco Mind"
@@ -797,10 +827,11 @@ export function Home() {
               ? "border-white/5 bg-zinc-900/50"
               : "border-blue-100 bg-white/95 shadow-[0_24px_64px_rgba(37,99,235,0.14)]"
               }`}
+            style={auraDemoCardStyle}
           >
             {/* Header com Info do Sistema e Seletor */}
             <div className="mb-8 flex flex-wrap items-center gap-4 sm:mb-10">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-blue-500 to-purple-600 shadow-[0_0_30px_rgba(168,85,247,0.4)]">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full" style={auraOrbStyle}>
                 <Sparkles className="text-white" size={24} aria-hidden="true" />
               </div>
               <div>
@@ -814,6 +845,10 @@ export function Home() {
                 <p id={chatStatusId} className="mt-1 text-xs text-zinc-500" role="status" aria-live="polite">
                   {backendStatus}
                 </p>
+                <div className="mt-3 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em]" style={auraStatusPillStyle}>
+                  <span className={`h-2 w-2 rounded-full ${auraVisual.pulse ? "animate-pulse" : ""}`} style={{ backgroundColor: auraVisual.accent }} />
+                  {auraVisual.label}
+                </div>
 
                 {/* Seletor com Animação de Deslize */}
                 <div className={`relative mt-3 inline-grid grid-cols-2 gap-1 rounded-full p-1 ${providerSwitchClass}`} role="tablist" aria-label="Provedor de IA">
