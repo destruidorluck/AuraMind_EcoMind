@@ -103,6 +103,22 @@ export function Layout() {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, [accountMenuOpen]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen && !accountMenuOpen) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        setAccountMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen, accountMenuOpen]);
+
   const handleNavClick = (href: string) => {
     if (href === "/") {
       window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
@@ -121,9 +137,17 @@ export function Layout() {
   };
 
   const firstName = user?.name?.split(" ")[0] || "Conta";
+  const mobileMenuId = "primary-navigation-mobile";
+  const accountMenuId = "account-navigation-panel";
 
   return (
     <div className={`min-h-screen ${isDarkMode ? "bg-gray-900" : "bg-[linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]"}`}>
+      <a
+        href="#main-content"
+        className="sr-only fixed left-4 top-4 z-[70] rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg focus:not-sr-only"
+      >
+        Pular para o conteúdo principal
+      </a>
       
       {/* Estilização da Scrollbar Dinâmica e Mais Colorida */}
       <style>{`
@@ -179,6 +203,7 @@ export function Layout() {
                   key={item.name}
                   to={item.href}
                   onClick={() => handleNavClick(item.href)}
+                  aria-current={isActive(item.href) ? "page" : undefined}
                   className={`whitespace-nowrap text-sm transition-colors ${
                     isActive(item.href)
                       ? "text-blue-600 font-medium"
@@ -192,11 +217,13 @@ export function Layout() {
               ))}
 
               <button
+                type="button"
                 onClick={toggleDarkMode}
                 className={`p-2 rounded-lg transition-colors ${
                   isDarkMode ? "text-gray-300 hover:bg-gray-800" : "text-slate-600 hover:bg-blue-50"
                 }`}
-                aria-label="Toggle dark mode"
+                aria-label={isDarkMode ? "Ativar modo claro" : "Ativar modo escuro"}
+                aria-pressed={isDarkMode}
               >
                 {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
               </button>
@@ -206,12 +233,16 @@ export function Layout() {
               ) : isAuthenticated && user ? (
                 <div ref={accountMenuRef} className="relative">
                   <button
+                    type="button"
                     onClick={() => setAccountMenuOpen((prev) => !prev)}
                     className={`flex items-center gap-2 rounded-full pl-1.5 pr-3 py-1.5 border transition-colors ${
                       isDarkMode
                         ? "border-gray-700 hover:bg-gray-800 text-gray-200"
                         : "border-blue-100 hover:bg-blue-50 text-slate-700"
                     }`}
+                    aria-haspopup="menu"
+                    aria-expanded={accountMenuOpen}
+                    aria-controls={accountMenuId}
                   >
                     <img src={user.avatarUrl} alt={user.name} className="w-8 h-8 rounded-full" />
                     <span className="text-sm font-medium">Ola, {firstName}</span>
@@ -220,6 +251,8 @@ export function Layout() {
 
                   {accountMenuOpen && (
                     <div
+                      id={accountMenuId}
+                      aria-label="Menu da conta"
                       className={`absolute right-0 mt-3 w-[min(620px,calc(100vw-2rem))] rounded-xl border shadow-2xl overflow-hidden ${
                         isDarkMode ? "bg-gray-900 border-gray-700" : "bg-white border-blue-100 shadow-[0_14px_40px_rgba(37,99,235,0.16)]"
                       }`}
@@ -312,7 +345,7 @@ export function Layout() {
 
               <Link
                 to="/planos"
-                className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg hover:from-purple-700 hover:to-blue-700 transition-all"
+                className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg transition-[background-color,box-shadow,transform] duration-200 hover:from-purple-700 hover:to-blue-700"
               >
                 Comprar
               </Link>
@@ -324,6 +357,9 @@ export function Layout() {
                 isDarkMode ? "text-gray-300 hover:bg-gray-800" : "text-slate-600 hover:bg-blue-50"
               }`}
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label={mobileMenuOpen ? "Fechar menu principal" : "Abrir menu principal"}
+              aria-expanded={mobileMenuOpen}
+              aria-controls={mobileMenuId}
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -332,6 +368,8 @@ export function Layout() {
 
         {mobileMenuOpen && (
           <div
+            id={mobileMenuId}
+            aria-label="Menu principal"
             className={`min-[1200px]:hidden max-h-[calc(100svh-4rem)] overflow-y-auto border-t ${
               isDarkMode ? "bg-gray-900 border-gray-800" : "bg-white/95 border-blue-100"
             }`}
@@ -342,6 +380,7 @@ export function Layout() {
                   key={item.name}
                   to={item.href}
                   onClick={() => handleNavClick(item.href)}
+                  aria-current={isActive(item.href) ? "page" : undefined}
                   className={`block px-4 py-3 rounded-lg text-base transition-colors ${
                     isActive(item.href)
                       ? "text-blue-600 bg-blue-50 font-medium"
@@ -402,10 +441,13 @@ export function Layout() {
 
               <div className="flex gap-2 mt-3">
                 <button
+                  type="button"
                   onClick={toggleDarkMode}
                   className={`flex-1 px-4 py-3 rounded-lg transition-colors flex items-center justify-center gap-2 ${
                     isDarkMode ? "bg-gray-800 text-gray-300" : "bg-blue-50 text-slate-700"
                   }`}
+                  aria-label={isDarkMode ? "Ativar modo claro" : "Ativar modo escuro"}
+                  aria-pressed={isDarkMode}
                 >
                   {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
                   {isDarkMode ? "Claro" : "Escuro"}
@@ -413,7 +455,7 @@ export function Layout() {
                 <Link
                   to="/planos"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex-1 px-4 py-3 text-center text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg hover:from-purple-700 hover:to-blue-700 transition-all"
+                  className="flex-1 px-4 py-3 text-center text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg transition-[background-color,box-shadow,transform] duration-200 hover:from-purple-700 hover:to-blue-700"
                 >
                   Comprar
                 </Link>
@@ -423,7 +465,7 @@ export function Layout() {
         )}
       </header>
 
-      <main className="pt-[calc(4rem+env(safe-area-inset-top))]">
+      <main id="main-content" className="pt-[calc(4rem+env(safe-area-inset-top))]">
         <Outlet />
       </main>
       <footer className="mt-20 px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] lg:px-8">
@@ -453,7 +495,7 @@ export function Layout() {
 
             <Link
               to="/registro"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-5 py-3 text-sm font-semibold text-white transition-all hover:from-purple-700 hover:to-blue-700"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-5 py-3 text-sm font-semibold text-white transition-[background-color,box-shadow,transform] duration-200 hover:from-purple-700 hover:to-blue-700"
             >
               Criar conta gratuita
               <ArrowRight className="h-4 w-4" />

@@ -642,6 +642,18 @@ export function Home() {
       ? "bg-amber-400"
       : "animate-pulse bg-green-500";
   const providerSwitchClass = isDarkMode ? "bg-black/30 border border-white/10" : "bg-blue-50 border border-blue-100";
+  const primaryMotionClass = "transition-[background-color,border-color,color,box-shadow,transform] duration-200";
+  const iconButtonBaseClass = `rounded-xl p-3 shadow-lg ${primaryMotionClass} active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-60`;
+  const chatInputId = "aura-chat-input";
+  const chatStatusId = "aura-chat-status";
+  const chatLogId = "aura-chat-log";
+  const chatSummaryLabel = transcriptPreview
+    ? "Status: Ouvindo…"
+    : isRecording
+      ? "Microfone ativo: pare de falar para enviar."
+      : isSpeaking
+        ? "Aura está respondendo em voz…"
+        : `Modo: ${voiceEnabled ? "Voz ativa" : "Apenas texto"}`;
 
   return (
     <div
@@ -703,7 +715,7 @@ export function Home() {
             <div className="flex w-full flex-col gap-3 pt-2 min-[480px]:w-auto min-[480px]:flex-row min-[480px]:flex-wrap sm:pt-4 sm:gap-4">
               <Link
                 to="/planos"
-                className={`inline-flex w-full items-center justify-center rounded-full px-8 py-4 font-bold transition-all shadow-lg min-[480px]:min-w-[10.5rem] min-[480px]:w-auto ${isDarkMode
+                className={`inline-flex w-full items-center justify-center rounded-full px-8 py-4 font-bold shadow-lg min-[480px]:min-w-[10.5rem] min-[480px]:w-auto ${primaryMotionClass} ${isDarkMode
                   ? "bg-white text-black shadow-white/10 hover:bg-zinc-200"
                   : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-300/50 hover:from-blue-700 hover:to-indigo-700"
                   }`}
@@ -712,7 +724,7 @@ export function Home() {
               </Link>
               <Link
                 to="/recursos"
-                className={`inline-flex w-full items-center justify-center rounded-full border px-8 py-4 font-bold transition-all min-[480px]:min-w-[10.5rem] min-[480px]:w-auto ${isDarkMode
+                className={`inline-flex w-full items-center justify-center rounded-full border px-8 py-4 font-bold min-[480px]:min-w-[10.5rem] min-[480px]:w-auto ${primaryMotionClass} ${isDarkMode
                   ? "border-white/10 bg-zinc-900/80 text-white hover:bg-zinc-800"
                   : "border-blue-100 bg-white/90 text-slate-900 hover:bg-blue-50"
                   }`}
@@ -761,7 +773,7 @@ export function Home() {
             <motion.div style={{ rotateY: rotation }} className="flex h-full w-full items-center justify-center">
               <img
                 src={aparelhoRoxo}
-                alt="360 View"
+                alt="Vista 360 do dispositivo Eco Mind"
                 className="pointer-events-none max-h-[90%] object-contain drop-shadow-[0_20px_50px_rgba(168,85,247,0.15)]"
               />
             </motion.div>
@@ -769,7 +781,7 @@ export function Home() {
               className={`absolute bottom-8 flex items-center gap-2 text-xs opacity-0 transition-opacity group-hover:opacity-100 ${isDarkMode ? "text-zinc-500" : "text-zinc-400"
                 }`}
             >
-              <MousePointer2 size={14} /> Arraste para girar
+              <MousePointer2 size={14} aria-hidden="true" /> Arraste para girar
             </div>
           </div>
         </div>
@@ -789,20 +801,22 @@ export function Home() {
             {/* Header com Info do Sistema e Seletor */}
             <div className="mb-8 flex flex-wrap items-center gap-4 sm:mb-10">
               <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-blue-500 to-purple-600 shadow-[0_0_30px_rgba(168,85,247,0.4)]">
-                <Sparkles className="text-white" size={24} />
+                <Sparkles className="text-white" size={24} aria-hidden="true" />
               </div>
               <div>
                 <h3 className={`text-lg font-bold ${isDarkMode ? "text-white" : "text-zinc-900"}`}>
                   Aura Intelligence
                 </h3>
                 <span className={`flex items-center gap-1.5 text-xs ${systemStatusTextClass}`}>
-                  <span className={`h-2 w-2 rounded-full ${systemStatusDotClass}`} />
+                  <span className={`h-2 w-2 rounded-full ${systemStatusDotClass}`} aria-hidden="true" />
                   {systemStatusLabel}
                 </span>
-                <p className="mt-1 text-xs text-zinc-500">{backendStatus}</p>
+                <p id={chatStatusId} className="mt-1 text-xs text-zinc-500" role="status" aria-live="polite">
+                  {backendStatus}
+                </p>
 
                 {/* Seletor com Animação de Deslize */}
-                <div className={`relative mt-3 inline-grid grid-cols-2 gap-1 rounded-full p-1 ${providerSwitchClass}`}>
+                <div className={`relative mt-3 inline-grid grid-cols-2 gap-1 rounded-full p-1 ${providerSwitchClass}`} role="tablist" aria-label="Provedor de IA">
                   {auraProviderOptions.map((provider) => {
                     const isSelected = selectedProvider === provider;
                     return (
@@ -810,7 +824,8 @@ export function Home() {
                         key={provider}
                         type="button"
                         onClick={() => handleProviderChange(provider)}
-                        className={`relative px-3 py-1.5 text-xs font-medium transition-colors duration-300 focus:outline-none ${isSelected
+                        aria-pressed={isSelected}
+                        className={`relative px-3 py-1.5 text-xs font-medium transition-colors duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 ${isSelected
                           ? isDarkMode ? "text-white" : "text-slate-900"
                           : isDarkMode ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
                           }`}
@@ -832,7 +847,14 @@ export function Home() {
             </div>
 
             {/* Área de Mensagens */}
-            <div className="mb-8 h-[18rem] space-y-4 overflow-y-auto pr-1 sm:h-80 sm:pr-2">
+            <div
+              id={chatLogId}
+              className="mb-8 h-[18rem] space-y-4 overflow-y-auto pr-1 sm:h-80 sm:pr-2"
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions text"
+              aria-busy={isTyping || isVoiceBusy}
+            >
               {messages.map((message, index) => (
                 <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
                   <div
@@ -854,6 +876,7 @@ export function Home() {
                   <motion.div
                     initial={{ opacity: 0, y: 5 }}
                     animate={{ opacity: 1, y: 0 }}
+                    aria-live="polite"
                     className={`max-w-[90%] break-words rounded-2xl px-4 py-3 text-xs leading-relaxed sm:max-w-[85%] ${isDarkMode
                       ? "border border-cyan-500/25 bg-cyan-500/10 text-cyan-100"
                       : "border border-cyan-200 bg-cyan-50 text-cyan-800"
@@ -866,7 +889,7 @@ export function Home() {
 
               {/* Status de processamento */}
               {(isTyping || isVoiceBusy) && (
-                <div className={`ml-2 flex items-center gap-2 text-xs italic ${isDarkMode ? "text-zinc-500" : "text-zinc-400"}`}>
+                <div className={`ml-2 flex items-center gap-2 text-xs italic ${isDarkMode ? "text-zinc-500" : "text-zinc-400"}`} role="status" aria-live="polite">
                   <div className="flex gap-1">
                     <span className="h-1 w-1 animate-bounce rounded-full bg-current" style={{ animationDelay: '0ms' }} />
                     <span className="h-1 w-1 animate-bounce rounded-full bg-current" style={{ animationDelay: '150ms' }} />
@@ -880,14 +903,21 @@ export function Home() {
 
             {/* Input e Controles */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <label htmlFor={chatInputId} className="sr-only">
+                Digite sua mensagem para a Aura
+              </label>
               <input
+                id={chatInputId}
+                name="message"
                 type="text"
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => event.key === "Enter" && handleSend()}
-                placeholder="Como posso te ajudar hoje?"
+                placeholder="Como posso te ajudar hoje…"
+                autoComplete="off"
                 disabled={isTyping || isVoiceBusy || isRecording}
-                className={`w-full flex-1 rounded-2xl px-5 py-4 transition-all focus:outline-none sm:px-6 sm:py-5 ${isDarkMode
+                aria-describedby={chatStatusId}
+                className={`w-full flex-1 rounded-2xl px-5 py-4 ${primaryMotionClass} focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 sm:px-6 sm:py-5 ${isDarkMode
                   ? "border border-white/10 bg-white/5 text-white placeholder:text-zinc-600 focus:border-purple-500"
                   : "border border-blue-100 bg-white text-zinc-900 placeholder:text-zinc-400 focus:border-blue-400 focus:shadow-[0_0_0_4px_rgba(59,130,246,0.15)]"
                   }`}
@@ -897,16 +927,19 @@ export function Home() {
                   type="button"
                   onClick={() => handleSend()}
                   disabled={isTyping || isVoiceBusy || isRecording}
-                  className="rounded-xl bg-purple-600 p-3 text-white shadow-lg transition-all hover:bg-purple-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-label="Enviar mensagem"
+                  className={`${iconButtonBaseClass} bg-purple-600 text-white hover:bg-purple-700`}
                 >
-                  <Send size={20} />
+                  <Send size={20} aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={handleVoiceToggle}
                   disabled={isTyping || isVoiceBusy}
-                  className={`rounded-xl p-3 shadow-lg transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${isRecording
+                  aria-label={isRecording ? "Parar gravação de voz" : "Gravar mensagem de voz"}
+                  aria-pressed={isRecording}
+                  className={`${iconButtonBaseClass} ${isRecording
                     ? "bg-rose-600 text-white animate-pulse"
                     : isDarkMode
                       ? "bg-zinc-700 text-zinc-100 hover:bg-zinc-600"
@@ -914,36 +947,32 @@ export function Home() {
                     }`}
                   title={isRecording ? "Parar agora" : "Gravar voz"}
                 >
-                  <Mic size={20} />
+                  <Mic size={20} aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setVoiceEnabled((prev) => !prev)}
-                  className={`rounded-xl p-3 shadow-lg transition-all active:scale-95 ${isDarkMode
+                  aria-label={voiceEnabled ? "Desativar resposta em voz" : "Ativar resposta em voz"}
+                  aria-pressed={voiceEnabled}
+                  className={`${iconButtonBaseClass} ${isDarkMode
                     ? "bg-zinc-700 text-zinc-100 hover:bg-zinc-600"
                     : "bg-blue-50 border border-blue-100 text-blue-700 hover:bg-blue-100"
                     }`}
                   title={voiceEnabled ? "Desativar resposta em voz" : "Ativar resposta em voz"}
                 >
-                  {voiceEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
+                  {voiceEnabled ? <Volume2 size={20} aria-hidden="true" /> : <VolumeX size={20} aria-hidden="true" />}
                 </button>
               </div>
             </div>
 
             {/* Legend e Erros */}
-            <p className="mt-3 text-[10px] uppercase tracking-wider font-semibold opacity-50 sm:text-xs">
-              {transcriptPreview
-                ? `Status: Ouvindo...`
-                : isRecording
-                  ? "Microfone ativo: pare de falar para enviar."
-                  : isSpeaking
-                    ? "Aura está respondendo em voz..."
-                    : `Modo: ${voiceEnabled ? "Voz ativa" : "Apenas texto"}`}
+            <p className="mt-3 text-[10px] uppercase tracking-wider font-semibold opacity-50 sm:text-xs" aria-live="polite">
+              {chatSummaryLabel}
             </p>
 
             {chatError && (
-              <p className={`mt-3 text-xs font-medium ${isDarkMode ? "text-rose-400" : "text-rose-600"}`}>
+              <p className={`mt-3 text-xs font-medium ${isDarkMode ? "text-rose-400" : "text-rose-600"}`} role="alert">
                 {chatError}
               </p>
             )}

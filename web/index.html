@@ -4,6 +4,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Auramind Eco Mind com assistente inteligente, automacao residencial e recursos de acessibilidade." />
+  <meta name="theme-color" content="#0f172a" />
   <title>Auramind</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,14 +25,32 @@
 
   <script>
     (function () {
-      var script = document.createElement("script");
-      script.src = "https://vlibras.gov.br/app/vlibras-plugin.js";
-      script.async = true;
-      script.onload = function () {
-        if (window.VLibras) {
-          new window.VLibras.Widget("https://vlibras.gov.br/app");
+      var rootPath = "https://vlibras.gov.br/app";
+      var scriptId = "auramind-vlibras-plugin";
+
+      var initializeWidget = function () {
+        if (!window.VLibras || window.__auramindVlibrasInitialized) {
+          return;
         }
+
+        new window.VLibras.Widget(rootPath);
+        window.__auramindVlibrasInitialized = true;
       };
+
+      if (window.VLibras) {
+        initializeWidget();
+        return;
+      }
+
+      if (document.getElementById(scriptId)) {
+        return;
+      }
+
+      var script = document.createElement("script");
+      script.id = scriptId;
+      script.src = rootPath + "/vlibras-plugin.js";
+      script.async = true;
+      script.onload = initializeWidget;
       document.body.appendChild(script);
     })();
   </script>
