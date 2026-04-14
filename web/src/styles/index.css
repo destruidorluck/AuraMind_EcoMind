@@ -38,7 +38,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-/* Alinha o VLibras tomando o UserWay como ancora visual. */
+/* Alinha o botão do VLibras tomando o UserWay como ancora visual. */
 .vpw-controls,
 [vw-access-button] {
   position: fixed !important;
@@ -52,6 +52,12 @@ textarea {
   filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.18)) !important;
 }
 
+/* NOVO: Garante que a janela aberta do VLibras sobreponha o botão do UserWay */
+[vw-plugin-wrapper] {
+  z-index: 2147483005 !important;
+}
+
+/* Botão do UserWay */
 #userwayAccessibilityIcon {
   display: flex !important;
   align-items: center !important;
@@ -69,6 +75,7 @@ textarea {
   filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.16)) !important;
 }
 
+/* Media Queries para responsividade */
 @media (max-width: 820px) {
   :root {
     --a11y-userway-right: max(1rem, calc(1rem + env(safe-area-inset-right)));
