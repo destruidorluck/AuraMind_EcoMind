@@ -10,7 +10,8 @@ import zoomLogo from "../../imports/integrations/zoom.svg";
 
 export function Features() {
   const { isDarkMode } = useDarkMode();
-  const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState<number | null>(null); // Mudei o inicial para null para não abrir o primeiro por padrão
+  // Estado inicial como null para que nenhum card carregue aberto
+  const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState<number | null>(null);
 
   const features = [
     {
@@ -128,7 +129,7 @@ export function Features() {
           </p>
         </div>
 
-        {/* Features Grid */}
+        {/* Features Grid com o efeito 'focus-within' e 'group-hover' nos irmãos */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8 mb-10 group">
           {features.map((feature, index) => {
             const isHovered = hoveredFeatureIndex === index;
@@ -139,15 +140,18 @@ export function Features() {
                 key={index}
                 onMouseEnter={() => setHoveredFeatureIndex(index)}
                 onMouseLeave={() => setHoveredFeatureIndex(null)}
+                // Refinamento nas classes para garantir o destaque visual
                 className={`p-8 rounded-3xl border select-none cursor-default transition-all duration-500 ease-out relative ${
                   isHovered
+                    // CARD SELECIONADO: Aumenta, sombra profunda, borda azul vibrante (ambos modos), clareia fundo (escuro)
                     ? `scale-[1.03] shadow-2xl z-10 ${
-                        isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-blue-300'
+                        isDarkMode ? 'bg-gray-700 border-blue-500' : 'bg-white border-blue-500'
                       }`
+                    // CARD NÃO SELECIONADO: Diminui e fica mais transparente (se houver outro selecionado)
                     : `${
                         anyHovered ? 'opacity-60 scale-[0.98]' : 'opacity-100 scale-100'
                       } shadow-sm z-0 ${
-                        isDarkMode ? 'bg-gray-800/90 border-gray-700' : 'bg-white/95 border-blue-100'
+                        isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white/95 border-blue-100'
                       }`
                 }`}
               >
