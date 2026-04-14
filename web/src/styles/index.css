@@ -13,9 +13,29 @@
   --a11y-vlibras-top: var(--a11y-userway-top);
 }
 
-/* ... (manter as regras de html, body e #root que você já tem) ... */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow-x: hidden;
+}
 
-/* 1. Alinha o botão de acesso do VLibras */
+body {
+  min-width: 320px;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100dvh;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+p, li, input, textarea {
+  overflow-wrap: anywhere;
+}
+
+/* 1. Botão de acesso do VLibras */
 .vpw-controls,
 [vw-access-button] {
   position: fixed !important;
@@ -26,26 +46,31 @@
   transform: translateY(-50%) scale(var(--a11y-vlibras-scale)) !important;
   transform-origin: center right !important;
   z-index: 2147483000 !important;
+  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.18)) !important;
 }
 
-/* 2. Ajusta a Janela do Avatar (Janela Principal) */
+/* 2. Janela Principal do VLibras */
 [vw-plugin-wrapper] {
   z-index: 2147483005 !important;
-  /* Garante que a janela abra ancorada à direita para não bater no UserWay */
-  right: var(--a11y-userway-right) !important; 
+  right: var(--a11y-userway-right) !important;
 }
 
-/* 3. FIX: Ajusta a "barra de baixo" (Legendas e Pular) */
-/* Essa classe controla o balão de fala e os controles de reprodução */
+/* 3. FIX: Posiciona o balão de texto (legenda) no final do card */
 .vpw-content {
-  right: 0 !important;
-  left: auto !important;
-  width: 100% !important;
-  max-width: 300px !important; /* Limita a largura para não atravessar a tela */
+  position: absolute !important;
+  bottom: 10px !important; /* Distância do fundo do card branco */
+  left: 50% !important;
+  transform: translateX(-50%) !important; /* Centraliza horizontalmente */
+  top: auto !important; /* Remove qualquer centralização vertical padrão */
+  width: 90% !important; /* Ajusta a largura para caber no card */
+  margin: 0 auto !important;
 }
 
 /* 4. Botão do UserWay */
 #userwayAccessibilityIcon {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   position: fixed !important;
   top: var(--a11y-userway-top) !important;
   right: var(--a11y-userway-right) !important;
@@ -53,18 +78,14 @@
   left: auto !important;
   transform: translateY(-50%) !important;
   z-index: 2147483001 !important;
+  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.16)) !important;
 }
 
-/* Media Queries para Mobile */
+/* Responsividade Mobile */
 @media (max-width: 820px) {
   :root {
     --a11y-userway-right: 1rem;
     --a11y-vlibras-right: var(--a11y-userway-right);
     --a11y-vlibras-top: calc(var(--a11y-userway-top) + 3.8rem);
-  }
-
-  /* No mobile, garante que o painel do VLibras não cubra o UserWay se estiverem empilhados */
-  .vpw-content {
-    bottom: 80px !important; /* Joga a legenda um pouco para cima */
   }
 }
