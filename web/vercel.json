@@ -1,4 +1,6 @@
 {
+  "installCommand": "HUSKY=0 pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm build",
   "rewrites": [
     {
       "source": "/(.*)",
