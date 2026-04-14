@@ -88,10 +88,10 @@ export function Features() {
           {features.map((feature, index) => (
             <div
               key={index}
-              className={`p-8 rounded-2xl border-2 transition-all ${
+              className={`p-8 rounded-2xl border-2 ${
                 isDarkMode
-                  ? 'bg-gray-800 border-gray-700 hover:border-blue-500 hover:shadow-2xl'
-                  : 'bg-white/90 border-blue-100 hover:border-blue-200 hover:shadow-[0_18px_45px_rgba(37,99,235,0.16)]'
+                  ? 'bg-gray-800 border-gray-700'
+                  : 'bg-white/90 border-blue-100'
               }`}
             >
               <div className={`w-14 h-14 rounded-xl bg-gradient-to-br ${feature.color} flex items-center justify-center mb-6`}>
@@ -119,10 +119,10 @@ export function Features() {
             {integrations.map((tool) => (
               <div
                 key={tool.name}
-                className={`rounded-2xl border p-5 transition-all ${
+                className={`rounded-2xl border p-5 ${
                   isDarkMode
-                    ? 'bg-gray-700/70 border-gray-600 hover:bg-gray-700'
-                    : 'bg-white border-blue-100 hover:shadow-md hover:-translate-y-0.5'
+                    ? 'bg-gray-700/70 border-gray-600'
+                    : 'bg-white border-blue-100'
                 }`}
               >
                 <div className="w-14 h-14 mx-auto mb-3 rounded-xl bg-white flex items-center justify-center p-2 shadow-sm">
