@@ -25,6 +25,31 @@ export default defineConfig({
     },
   },
 
+  build: {
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react')) {
+              return 'vendor_react';
+            }
+            if (id.includes('@mui')) {
+              return 'vendor_mui';
+            }
+            if (id.includes('@supabase')) {
+              return 'vendor_supabase';
+            }
+            if (id.includes('lucide-react') || id.includes('react-icons')) {
+              return 'vendor_icons';
+            }
+            return 'vendor_misc';
+          }
+        },
+      },
+    },
+  },
+
   // File types to support raw imports. Never add .css, .tsx, or .ts files to this.
   assetsInclude: ['**/*.svg', '**/*.csv'],
 })
