@@ -17,6 +17,7 @@ import SvgIcon from "@mui/material/SvgIcon";
 import AppleIcon from "@mui/icons-material/Apple";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 
 type Feedback = {
   type: "success" | "error";
@@ -60,12 +61,20 @@ const socialProviders: OAuthProvider[] = ["google", "microsoft", "apple", "githu
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const hasPhoneDigits = (value: string) => value.replace(/\D/g, "").length >= 10;
 const isValidOtp = (value: string) => /^\d{6}$/.test(value.trim());
+const t = <T,>(locale: string, pt: T, en: T, es: T): T => {
+  const normalized = String(locale || "").toLowerCase();
+  if (normalized.startsWith("en")) return en;
+  if (normalized.startsWith("es")) return es;
+  return pt;
+};
 
 export function Login() {
   const navigate = useNavigate();
   const { isDarkMode } = useDarkMode();
+  const { locale } = useLanguage();
   const { isAuthenticated, isLoadingAuth, loginWithEmail, loginWithProvider, requestPhoneOtp, verifyPhoneOtp } =
     useAuth();
+  const tr = <T,>(pt: T, en: T, es: T) => t(locale, pt, en, es);
 
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [showPassword, setShowPassword] = useState(false);
@@ -104,15 +113,23 @@ export function Login() {
     const nextErrors: typeof errors = {};
 
     if (!isValidEmail(formData.email.trim().toLowerCase())) {
-      nextErrors.email = "Informe um email valido.";
+      nextErrors.email = tr("Informe um email valido.", "Enter a valid email.", "Ingresa un email valido.");
     }
 
     if (formData.password.trim().length < 6) {
-      nextErrors.password = "A senha precisa ter ao menos 6 caracteres.";
+      nextErrors.password = tr(
+        "A senha precisa ter ao menos 6 caracteres.",
+        "Password must have at least 6 characters.",
+        "La contrasena debe tener al menos 6 caracteres.",
+      );
     }
 
     if (!termsAccepted) {
-      nextErrors.terms = "Voce deve concordar com os Termos e Politicas.";
+      nextErrors.terms = tr(
+        "Voce deve concordar com os Termos e Politicas.",
+        "You must agree to the Terms and Policies.",
+        "Debes aceptar los Terminos y Politicas.",
+      );
     }
 
     setErrors(nextErrors);
@@ -123,11 +140,19 @@ export function Login() {
     const nextErrors: typeof errors = {};
 
     if (!hasPhoneDigits(formData.phone)) {
-      nextErrors.phone = "Informe um telefone valido com DDD.";
+      nextErrors.phone = tr(
+        "Informe um telefone valido com DDD.",
+        "Enter a valid phone number with area code.",
+        "Ingresa un telefono valido con codigo de area.",
+      );
     }
 
     if (!termsAccepted) {
-      nextErrors.terms = "Voce deve concordar com os Termos e Politicas.";
+      nextErrors.terms = tr(
+        "Voce deve concordar com os Termos e Politicas.",
+        "You must agree to the Terms and Policies.",
+        "Debes aceptar los Terminos y Politicas.",
+      );
     }
 
     setErrors(nextErrors);
@@ -138,15 +163,27 @@ export function Login() {
     const nextErrors: typeof errors = {};
 
     if (!hasPhoneDigits(formData.phone)) {
-      nextErrors.phone = "Informe um telefone valido com DDD.";
+      nextErrors.phone = tr(
+        "Informe um telefone valido com DDD.",
+        "Enter a valid phone number with area code.",
+        "Ingresa un telefono valido con codigo de area.",
+      );
     }
 
     if (!isValidOtp(formData.otp)) {
-      nextErrors.otp = "Digite o codigo SMS com 6 numeros.";
+      nextErrors.otp = tr(
+        "Digite o codigo SMS com 6 numeros.",
+        "Enter the 6-digit SMS code.",
+        "Ingresa el codigo SMS de 6 digitos.",
+      );
     }
 
     if (!termsAccepted) {
-      nextErrors.terms = "Voce deve concordar com os Termos e Politicas.";
+      nextErrors.terms = tr(
+        "Voce deve concordar com os Termos e Politicas.",
+        "You must agree to the Terms and Policies.",
+        "Debes aceptar los Terminos y Politicas.",
+      );
     }
 
     setErrors(nextErrors);
@@ -158,7 +195,14 @@ export function Login() {
 
     if (authMethod === "email") {
       if (!validateEmailForm()) {
-        setFeedback({ type: "error", message: "Revise os campos e aceite os termos para continuar." });
+        setFeedback({
+          type: "error",
+          message: tr(
+            "Revise os campos e aceite os termos para continuar.",
+            "Review the fields and accept the terms to continue.",
+            "Revisa los campos y acepta los terminos para continuar.",
+          ),
+        });
         return;
       }
 
@@ -166,10 +210,20 @@ export function Login() {
 
       try {
         const user = await loginWithEmail(formData.email.trim().toLowerCase(), formData.password);
-        setFeedback({ type: "success", message: `Bem-vindo, ${user.name}. Redirecionando para sua conta...` });
+        setFeedback({
+          type: "success",
+          message: tr(
+            `Bem-vindo, ${user.name}. Redirecionando para sua conta...`,
+            `Welcome, ${user.name}. Redirecting to your account...`,
+            `Bienvenido, ${user.name}. Redirigiendo a tu cuenta...`,
+          ),
+        });
         window.setTimeout(() => navigate("/conta"), 700);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Erro ao fazer login. Tente novamente.";
+        const message =
+          error instanceof Error
+            ? error.message
+            : tr("Erro ao fazer login. Tente novamente.", "Login failed. Try again.", "Error al iniciar sesion. Intenta de nuevo.");
         setFeedback({ type: "error", message });
       } finally {
         setIsSubmitting(false);
@@ -180,7 +234,14 @@ export function Login() {
 
     if (!phoneCodeSentTo) {
       if (!validatePhoneRequest()) {
-        setFeedback({ type: "error", message: "Revise o telefone e aceite os termos para continuar." });
+        setFeedback({
+          type: "error",
+          message: tr(
+            "Revise o telefone e aceite os termos para continuar.",
+            "Review the phone number and accept the terms to continue.",
+            "Revisa el telefono y acepta los terminos para continuar.",
+          ),
+        });
         return;
       }
 
@@ -192,10 +253,21 @@ export function Login() {
         setFormData((previous) => ({ ...previous, otp: "" }));
         setFeedback({
           type: "success",
-          message: `Codigo enviado por SMS para ${normalizedPhone}. Digite os 6 numeros para entrar.`,
+          message: tr(
+            `Codigo enviado por SMS para ${normalizedPhone}. Digite os 6 numeros para entrar.`,
+            `SMS code sent to ${normalizedPhone}. Enter all 6 digits to continue.`,
+            `Codigo SMS enviado a ${normalizedPhone}. Ingresa los 6 digitos para continuar.`,
+          ),
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Nao foi possivel enviar o codigo SMS.";
+        const message =
+          error instanceof Error
+            ? error.message
+            : tr(
+              "Nao foi possivel enviar o codigo SMS.",
+              "Could not send the SMS code.",
+              "No fue posible enviar el codigo SMS.",
+            );
         setFeedback({ type: "error", message });
       } finally {
         setIsSubmitting(false);
@@ -205,7 +277,14 @@ export function Login() {
     }
 
     if (!validateOtpForm()) {
-      setFeedback({ type: "error", message: "Digite o codigo recebido por SMS para continuar." });
+      setFeedback({
+        type: "error",
+        message: tr(
+          "Digite o codigo recebido por SMS para continuar.",
+          "Enter the SMS code you received to continue.",
+          "Ingresa el codigo SMS recibido para continuar.",
+        ),
+      });
       return;
     }
 
@@ -213,10 +292,24 @@ export function Login() {
 
     try {
       const user = await verifyPhoneOtp(formData.phone, formData.otp);
-      setFeedback({ type: "success", message: `Login confirmado. Ola, ${user.name}!` });
+      setFeedback({
+        type: "success",
+        message: tr(
+          `Login confirmado. Ola, ${user.name}!`,
+          `Login confirmed. Hello, ${user.name}!`,
+          `Inicio de sesion confirmado. Hola, ${user.name}!`,
+        ),
+      });
       window.setTimeout(() => navigate("/conta"), 700);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Codigo SMS invalido ou expirado.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : tr(
+            "Codigo SMS invalido ou expirado.",
+            "Invalid or expired SMS code.",
+            "Codigo SMS invalido o vencido.",
+          );
       setFeedback({ type: "error", message });
     } finally {
       setIsSubmitting(false);
@@ -225,10 +318,21 @@ export function Login() {
 
   const handleSocialLogin = async (provider: OAuthProvider) => {
     if (!termsAccepted) {
-      setErrors((previous) => ({ ...previous, terms: "Aceite os Termos para usar o login social." }));
+      setErrors((previous) => ({
+        ...previous,
+        terms: tr(
+          "Aceite os Termos para usar o login social.",
+          "Accept the Terms to use social login.",
+          "Acepta los Terminos para usar el inicio de sesion social.",
+        ),
+      }));
       setFeedback({
         type: "error",
-        message: "Aceite os Termos de Uso e Politica de Privacidade antes de continuar.",
+        message: tr(
+          "Aceite os Termos de Uso e Politica de Privacidade antes de continuar.",
+          "Accept the Terms of Use and Privacy Policy before continuing.",
+          "Acepta los Terminos de Uso y la Politica de Privacidad antes de continuar.",
+        ),
       });
       return;
     }
@@ -238,12 +342,23 @@ export function Login() {
     try {
       setFeedback({
         type: "success",
-        message: `Redirecionando para ${providerLabelMap[provider]}...`,
+        message: tr(
+          `Redirecionando para ${providerLabelMap[provider]}...`,
+          `Redirecting to ${providerLabelMap[provider]}...`,
+          `Redirigiendo a ${providerLabelMap[provider]}...`,
+        ),
       });
       await loginWithProvider(provider);
       setIsSubmitting(false);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Erro ao iniciar o login social.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : tr(
+            "Erro ao iniciar o login social.",
+            "Could not start social login.",
+            "No se pudo iniciar el inicio de sesion social.",
+          );
       setFeedback({ type: "error", message });
       setIsSubmitting(false);
     }
@@ -265,7 +380,7 @@ export function Login() {
           }`}
         >
           <LoaderCircle className="w-5 h-5 animate-spin" />
-          Preparando autenticacao...
+          {tr("Preparando autenticacao...", "Preparing authentication...", "Preparando autenticacion...")}
         </div>
       </div>
     );
@@ -310,9 +425,11 @@ export function Login() {
         }`}
       >
         <div className="text-center mb-8">
-          <h1 className={`text-3xl font-bold mb-2 ${isDarkMode ? "text-white" : "text-gray-900"}`}>Bem-vindo de volta</h1>
+          <h1 className={`text-3xl font-bold mb-2 ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+            {tr("Bem-vindo de volta", "Welcome back", "Bienvenido de nuevo")}
+          </h1>
           <p className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-600"}`}>
-            Entre com email ou telefone.
+            {tr("Entre com email ou telefone.", "Sign in with email or phone.", "Inicia sesion con email o telefono.")}
           </p>
         </div>
 
@@ -351,7 +468,7 @@ export function Login() {
                   : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Email e senha
+            {tr("Email e senha", "Email and password", "Email y contrasena")}
           </button>
           <button
             type="button"
@@ -366,7 +483,7 @@ export function Login() {
                   : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Telefone
+            {tr("Telefone", "Phone", "Telefono")}
           </button>
         </div>
 
@@ -375,7 +492,7 @@ export function Login() {
             <>
               <div>
                 <label htmlFor="email" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-                  Email
+                  {tr("Email", "Email", "Email")}
                 </label>
                 <div className="relative">
                   <Mail
@@ -390,7 +507,7 @@ export function Login() {
                     value={formData.email}
                     onChange={handleChange}
                     required
-                    placeholder="seu@email.com"
+                    placeholder={tr("seu@email.com", "your@email.com", "tu@email.com")}
                     className={`w-full pl-11 pr-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                       errors.email
                         ? "border-rose-500"
@@ -405,7 +522,7 @@ export function Login() {
 
               <div>
                 <label htmlFor="password" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-                  Senha
+                  {tr("Senha", "Password", "Contrasena")}
                 </label>
                 <div className="relative">
                   <Lock
@@ -420,7 +537,7 @@ export function Login() {
                     value={formData.password}
                     onChange={handleChange}
                     required
-                    placeholder="Digite sua senha"
+                    placeholder={tr("Digite sua senha", "Enter your password", "Ingresa tu contrasena")}
                     className={`w-full pl-11 pr-12 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                       errors.password
                         ? "border-rose-500"
@@ -446,7 +563,7 @@ export function Login() {
             <>
               <div>
                 <label htmlFor="phone" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-                  Telefone
+                  {tr("Telefone", "Phone", "Telefono")}
                 </label>
                 <div className="relative">
                   <Phone
@@ -461,7 +578,7 @@ export function Login() {
                     value={formData.phone}
                     onChange={handleChange}
                     required
-                    placeholder="+55 11 99999-9999"
+                    placeholder={tr("+55 11 99999-9999", "+1 555 123 4567", "+34 612 345 678")}
                     className={`w-full pl-11 pr-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                       errors.phone
                         ? "border-rose-500"
@@ -477,7 +594,7 @@ export function Login() {
               {phoneCodeSentTo && (
                 <div>
                   <label htmlFor="otp" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-                    Codigo SMS
+                    {tr("Codigo SMS", "SMS code", "Codigo SMS")}
                   </label>
                   <div className="relative">
                     <KeyRound
@@ -514,7 +631,7 @@ export function Login() {
                     }}
                     className="mt-2 text-xs text-blue-600 hover:text-blue-700"
                   >
-                    Alterar telefone ou reenviar codigo
+                    {tr("Alterar telefone ou reenviar codigo", "Change phone or resend code", "Cambiar telefono o reenviar codigo")}
                   </button>
                 </div>
               )}
@@ -531,11 +648,15 @@ export function Login() {
                   isDarkMode ? "text-gray-300 group-hover:text-gray-100" : "text-slate-600 group-hover:text-slate-900"
                 }`}
               >
-                Manter-me conectado
+                {tr("Manter-me conectado", "Keep me signed in", "Mantener sesion iniciada")}
               </span>
             </div>
-            <Link to="/recuperar-senha" className="text-sm text-blue-600 hover:text-blue-700 transition-colors font-medium">
-              Esqueceu a senha?
+            <Link to="/contato" className="text-sm text-blue-600 hover:text-blue-700 transition-colors font-medium">
+              {tr(
+                "Precisa de ajuda para recuperar a senha?",
+                "Need help recovering your password?",
+                "Necesitas ayuda para recuperar tu contrasena?",
+              )}
             </Link>
           </div>
 
@@ -555,13 +676,17 @@ export function Login() {
                   isDarkMode ? "text-gray-400 group-hover:text-gray-300" : "text-gray-600 group-hover:text-gray-800"
                 }`}
               >
-                Ao entrar ou criar conta, voce concorda com nossos{" "}
+                {tr(
+                  "Ao entrar ou criar conta, voce concorda com nossos",
+                  "By signing in or creating an account, you agree to our",
+                  "Al iniciar sesion o crear una cuenta, aceptas nuestros",
+                )}{" "}
                 <Link to="/termos" className="text-blue-600 hover:underline" onClick={(event) => event.stopPropagation()}>
-                  Termos de Uso
+                  {tr("Termos de Uso", "Terms of Use", "Terminos de Uso")}
                 </Link>{" "}
-                e{" "}
+                {tr("e", "and", "y")}{" "}
                 <Link to="/privacidade" className="text-blue-600 hover:underline" onClick={(event) => event.stopPropagation()}>
-                  Politica de Privacidade
+                  {tr("Politica de Privacidade", "Privacy Policy", "Politica de Privacidad")}
                 </Link>
                 .
               </span>
@@ -578,24 +703,24 @@ export function Login() {
               <span className="inline-flex items-center gap-2">
                 <LoaderCircle className="w-4 h-4 animate-spin" />
                 {authMethod === "email"
-                  ? "Validando..."
+                  ? tr("Validando...", "Validating...", "Validando...")
                   : phoneCodeSentTo
-                    ? "Confirmando codigo..."
-                    : "Enviando SMS..."}
+                    ? tr("Confirmando codigo...", "Confirming code...", "Confirmando codigo...")
+                    : tr("Enviando SMS...", "Sending SMS...", "Enviando SMS...")}
               </span>
             ) : authMethod === "email" ? (
-              "Entrar"
+              tr("Entrar", "Sign in", "Entrar")
             ) : phoneCodeSentTo ? (
-              "Confirmar codigo"
+              tr("Confirmar codigo", "Confirm code", "Confirmar codigo")
             ) : (
-              "Receber codigo por SMS"
+              tr("Receber codigo por SMS", "Receive SMS code", "Recibir codigo por SMS")
             )}
           </button>
         </form>
 
         <div className="mt-6">
           <p className={`text-center text-xs uppercase tracking-[0.28em] ${isDarkMode ? "text-gray-500" : "text-slate-400"}`}>
-            ou continue com
+            {tr("ou continue com", "or continue with", "o continua con")}
           </p>
           <div className="mt-4 flex items-center justify-center gap-3">
             {socialProviders.map((provider) => (
@@ -604,8 +729,16 @@ export function Login() {
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => handleSocialLogin(provider)}
-                aria-label={`Entrar com ${providerLabelMap[provider]}`}
-                title={`Entrar com ${providerLabelMap[provider]}`}
+                aria-label={tr(
+                  `Entrar com ${providerLabelMap[provider]}`,
+                  `Sign in with ${providerLabelMap[provider]}`,
+                  `Entrar con ${providerLabelMap[provider]}`,
+                )}
+                title={tr(
+                  `Entrar com ${providerLabelMap[provider]}`,
+                  `Sign in with ${providerLabelMap[provider]}`,
+                  `Entrar con ${providerLabelMap[provider]}`,
+                )}
                 className={socialIconButtonClass}
               >
                 {provider === "google" ? (
@@ -624,16 +757,16 @@ export function Login() {
 
         <div className="mt-6 text-center">
           <p className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-600"}`}>
-            Nao tem uma conta?{" "}
+            {tr("Nao tem uma conta?", "Don't have an account?", "No tienes una cuenta?")}{" "}
             <Link to="/registro" className="text-blue-600 hover:text-blue-700 font-medium transition-colors">
-              Criar conta
+              {tr("Criar conta", "Create account", "Crear cuenta")}
             </Link>
           </p>
         </div>
 
         <div className="mt-6 text-center">
             <Link to="/" className={`text-sm hover:underline ${isDarkMode ? "text-gray-500 hover:text-gray-400" : "text-gray-500 hover:text-gray-700"}`}>
-            &larr; Voltar para home
+            {tr("< Voltar para home", "< Back to home", "< Volver al inicio")}
             </Link>
         </div>
       </div>

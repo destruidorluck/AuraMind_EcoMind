@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Send, Mic, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { useDarkMode } from "../context/DarkModeContext";
+import { getLanguageOption, useLanguage } from "../context/LanguageContext";
 import {
   auraProviderLabels,
   auraProviderOptions,
@@ -30,6 +31,10 @@ type ChatMessage = {
 
 export function Chat() {
   const { isDarkMode } = useDarkMode();
+  const { locale } = useLanguage();
+  const languageOption = getLanguageOption(locale);
+  const t = (pt: string, en: string, es: string) =>
+    locale === "en-US" ? en : locale === "es-ES" ? es : pt;
   const getSpeechRecognitionCtor = () =>
     (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
   const speechRecognitionRef = useRef<any>(null);
@@ -56,24 +61,60 @@ export function Chat() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [chatError, setChatError] = useState("");
-  const [backendStatus, setBackendStatus] = useState("Conectando a Aura...");
+  const [backendStatus, setBackendStatus] = useState(
+    t("Conectando a Aura...", "Connecting to Aura...", "Conectando con Aura..."),
+  );
   const [transcriptPreview, setTranscriptPreview] = useState("");
   const [selectedProvider, setSelectedProvider] = useState<AuraProvider>(() => readStoredAuraProvider());
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
-      text: "Ola! Sou a Aura Mind. Experimente comecar com um comando sugerido.",
+      text: t(
+        "Ola! Sou a Aura Mind. Experimente comecar com um comando sugerido.",
+        "Hi! I am Aura Mind. Try starting with a suggested command.",
+        "Hola! Soy Aura Mind. Prueba comenzar con un comando sugerido.",
+      ),
     },
   ]);
 
   const suggestions = [
-    "Agende as luzes da sala para reuniao",
-    "Crie um lembrete para amanha cedo",
-    "Sugira musica relaxante",
-    "Me lembre de beber agua em 1 hora",
-    "Como esta o clima hoje?",
-    "Crie uma nova atividade",
+    t(
+      "Agende as luzes da sala para reuniao",
+      "Schedule living room lights for a meeting",
+      "Programa las luces de la sala para una reunion",
+    ),
+    t(
+      "Crie um lembrete para amanha cedo",
+      "Create a reminder for tomorrow morning",
+      "Crea un recordatorio para manana temprano",
+    ),
+    t("Sugira musica relaxante", "Suggest relaxing music", "Sugiere musica relajante"),
+    t(
+      "Me lembre de beber agua em 1 hora",
+      "Remind me to drink water in 1 hour",
+      "Recuerdame beber agua en 1 hora",
+    ),
+    t("Como esta o clima hoje?", "How is the weather today?", "Como esta el clima hoy?"),
+    t("Crie uma nova atividade", "Create a new activity", "Crea una nueva actividad"),
   ];
+
+  useEffect(() => {
+    setMessages((current) => {
+      if (current.length !== 1 || current[0]?.role !== "assistant") {
+        return current;
+      }
+      return [
+        {
+          role: "assistant",
+          text: t(
+            "Ola! Sou a Aura Mind. Experimente comecar com um comando sugerido.",
+            "Hi! I am Aura Mind. Try starting with a suggested command.",
+            "Hola! Soy Aura Mind. Prueba comenzar con un comando sugerido.",
+          ),
+        },
+      ];
+    });
+  }, [locale]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -87,12 +128,18 @@ export function Chat() {
       if (cancelled) return;
 
       if (health.success) {
-        setBackendStatus(`${getAuraProviderLabel(health.providerUsed)} pronto para conversar`);
+        setBackendStatus(
+          t(
+            `${getAuraProviderLabel(health.providerUsed)} pronto para conversar`,
+            `${getAuraProviderLabel(health.providerUsed)} ready to chat`,
+            `${getAuraProviderLabel(health.providerUsed)} listo para conversar`,
+          ),
+        );
         setChatError((current) => (isAuraConnectionError(current) ? "" : current));
         return;
       }
 
-      setBackendStatus("Conectando a Aura...");
+      setBackendStatus(t("Conectando a Aura...", "Connecting to Aura...", "Conectando con Aura..."));
     };
 
     void probeBackend();
@@ -104,7 +151,7 @@ export function Chat() {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, []);
+  }, [locale]);
 
   const stopPlayback = () => {
     if (playbackAudioRef.current) {
@@ -170,7 +217,7 @@ export function Chat() {
       keepBrowserRecognitionAliveRef.current = true;
       const recognition = new SpeechRecognitionCtor();
       speechRecognitionRef.current = recognition;
-      recognition.lang = "pt-BR";
+      recognition.lang = languageOption.speechRecognitionLang;
       recognition.interimResults = true;
       recognition.continuous = true;
       recognition.maxAlternatives = 1;
@@ -197,7 +244,9 @@ export function Chat() {
         const preview = getBrowserTranscript();
         if (preview) {
           setTranscriptPreview(preview);
-          setBackendStatus(`Ouvindo: \"${preview}\"`);
+          setBackendStatus(
+            t(`Ouvindo: \"${preview}\"`, `Listening: \"${preview}\"`, `Escuchando: \"${preview}\"`),
+          );
         }
       };
 
@@ -253,7 +302,7 @@ export function Chat() {
     if (!("speechSynthesis" in window)) return;
 
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "pt-BR";
+    utterance.lang = languageOption.speechSynthesisLang;
     utterance.rate = 0.96;
     utterance.pitch = 1;
     utterance.onstart = () => setIsSpeaking(true);
@@ -265,10 +314,12 @@ export function Chat() {
   const speakAssistantResponse = async (text: string) => {
     if (!voiceEnabled) return;
 
-    setBackendStatus("Preparando resposta em voz...");
+    setBackendStatus(
+      t("Preparando resposta em voz...", "Preparing voice response...", "Preparando respuesta de voz..."),
+    );
 
     try {
-      const tts = await synthesizeAuraSpeech(text);
+      const tts = await synthesizeAuraSpeech(text, { locale });
       stopPlayback();
 
       const audioUrl = URL.createObjectURL(tts.blob);
@@ -279,19 +330,25 @@ export function Chat() {
       audio.onplay = () => setIsSpeaking(true);
       audio.onended = () => {
         setIsSpeaking(false);
-        setBackendStatus("Resposta em voz reproduzida");
+        setBackendStatus(
+          t("Resposta em voz reproduzida", "Voice response played", "Respuesta de voz reproducida"),
+        );
         stopPlayback();
       };
       audio.onerror = () => {
         setIsSpeaking(false);
-        setBackendStatus("Resposta em voz ativada");
+        setBackendStatus(
+          t("Resposta em voz ativada", "Voice response enabled", "Respuesta de voz activada"),
+        );
         stopPlayback();
         speakWithBrowserTts(text);
       };
 
       await audio.play();
     } catch {
-      setBackendStatus("Resposta em voz ativada");
+      setBackendStatus(
+        t("Resposta em voz ativada", "Voice response enabled", "Respuesta de voz activada"),
+      );
       speakWithBrowserTts(text);
     }
   };
@@ -317,41 +374,96 @@ export function Chat() {
         message: currentMessage,
         provider: selectedProvider,
         history: historyForRequest,
+        locale,
       });
 
-      setBackendStatus(`${getAuraProviderLabel(result.providerUsed)} pronto para conversar`);
+      setBackendStatus(
+        t(
+          `${getAuraProviderLabel(result.providerUsed)} pronto para conversar`,
+          `${getAuraProviderLabel(result.providerUsed)} ready to chat`,
+          `${getAuraProviderLabel(result.providerUsed)} listo para conversar`,
+        ),
+      );
       setMessages((previous) => [...previous, { role: "assistant", text: result.text }]);
       void speakAssistantResponse(result.text);
     } catch (error) {
       const details = error instanceof Error ? error.message : "Falha ao responder.";
       if (isAuraConnectionError(details)) {
-        setBackendStatus("Conexao temporariamente indisponivel");
-        setChatError("Nao consegui responder agora. Tente novamente em instantes.");
+        setBackendStatus(
+          t(
+            "Conexao temporariamente indisponivel",
+            "Connection temporarily unavailable",
+            "Conexion temporalmente no disponible",
+          ),
+        );
+        setChatError(
+          t(
+            "Nao consegui responder agora. Tente novamente em instantes.",
+            "I could not answer right now. Please try again in a moment.",
+            "No pude responder ahora. Intenta de nuevo en unos momentos.",
+          ),
+        );
         setMessages((previous) => [
           ...previous,
           {
             role: "assistant",
-            text: "Nao consegui responder agora. Tente novamente em instantes.",
+            text: t(
+              "Nao consegui responder agora. Tente novamente em instantes.",
+              "I could not answer right now. Please try again in a moment.",
+              "No pude responder ahora. Intenta de nuevo en unos momentos.",
+            ),
           },
         ]);
       } else if (isAuraQuotaError(details)) {
-        setBackendStatus("Muitas solicitacoes no momento");
-        setChatError("Muitas solicitacoes no momento. Tente novamente em instantes.");
+        setBackendStatus(
+          t(
+            "Muitas solicitacoes no momento",
+            "Too many requests right now",
+            "Demasiadas solicitudes en este momento",
+          ),
+        );
+        setChatError(
+          t(
+            "Muitas solicitacoes no momento. Tente novamente em instantes.",
+            "Too many requests right now. Please try again in a moment.",
+            "Demasiadas solicitudes en este momento. Intenta de nuevo en unos momentos.",
+          ),
+        );
         setMessages((previous) => [
           ...previous,
           {
             role: "assistant",
-            text: "Estou com alta demanda no momento. Tente novamente em instantes.",
+            text: t(
+              "Estou com alta demanda no momento. Tente novamente em instantes.",
+              "I am handling high demand right now. Please try again in a moment.",
+              "Tengo alta demanda en este momento. Intenta de nuevo en unos momentos.",
+            ),
           },
         ]);
       } else {
-        setBackendStatus("Resposta temporariamente indisponivel");
-        setChatError("Tive uma instabilidade temporaria ao responder.");
+        setBackendStatus(
+          t(
+            "Resposta temporariamente indisponivel",
+            "Response temporarily unavailable",
+            "Respuesta temporalmente no disponible",
+          ),
+        );
+        setChatError(
+          t(
+            "Tive uma instabilidade temporaria ao responder.",
+            "I had a temporary instability while responding.",
+            "Tuve una inestabilidad temporal al responder.",
+          ),
+        );
         setMessages((previous) => [
           ...previous,
           {
             role: "assistant",
-            text: "Tive uma instabilidade temporaria ao responder. Tente novamente em alguns instantes.",
+            text: t(
+              "Tive uma instabilidade temporaria ao responder. Tente novamente em alguns instantes.",
+              "I had a temporary instability while responding. Please try again in a few moments.",
+              "Tuve una inestabilidad temporal al responder. Intenta de nuevo en unos momentos.",
+            ),
           },
         ]);
       }
@@ -363,14 +475,16 @@ export function Chat() {
   const stopRecording = () => {
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state === "recording") {
-      setBackendStatus("Finalizando captura de voz...");
-      setTranscriptPreview("Finalizando captura...");
+      setBackendStatus(
+        t("Finalizando captura de voz...", "Finishing voice capture...", "Finalizando captura de voz..."),
+      );
+      setTranscriptPreview(t("Finalizando captura...", "Finishing capture...", "Finalizando captura..."));
       recorder.stop();
       return;
     }
 
     if (speechRecognitionRef.current) {
-      setBackendStatus("Finalizando ditado...");
+      setBackendStatus(t("Finalizando ditado...", "Finishing dictation...", "Finalizando dictado..."));
       try {
         speechRecognitionRef.current.stop();
       } catch {
@@ -385,7 +499,13 @@ export function Chat() {
 
     setChatError("");
     setTranscriptPreview("");
-    setBackendStatus("Solicitando acesso ao microfone...");
+    setBackendStatus(
+      t(
+        "Solicitando acesso ao microfone...",
+        "Requesting microphone access...",
+        "Solicitando acceso al microfono...",
+      ),
+    );
     stopPlayback();
     stopBrowserRecognition(false);
     resetBrowserTranscript();
@@ -393,7 +513,9 @@ export function Chat() {
     const SpeechRecognitionCtor = getSpeechRecognitionCtor();
     const shouldPreferLocalDictation = preferLocalDictationRef.current && Boolean(SpeechRecognitionCtor);
     if (shouldPreferLocalDictation) {
-      setBackendStatus("Usando ditado do navegador.");
+      setBackendStatus(
+        t("Usando ditado do navegador.", "Using browser dictation.", "Usando dictado del navegador."),
+      );
     }
 
     const hasGetUserMedia = Boolean(navigator.mediaDevices?.getUserMedia);
@@ -440,8 +562,20 @@ export function Chat() {
           onAutoStop: () => {
             const activeRecorder = mediaRecorderRef.current;
             if (!activeRecorder || activeRecorder.state !== "recording") return;
-            setBackendStatus("Silencio detectado. Finalizando captura...");
-            setTranscriptPreview("Silencio detectado. Processando...");
+            setBackendStatus(
+              t(
+                "Silencio detectado. Finalizando captura...",
+                "Silence detected. Finishing capture...",
+                "Silencio detectado. Finalizando captura...",
+              ),
+            );
+            setTranscriptPreview(
+              t(
+                "Silencio detectado. Processando...",
+                "Silence detected. Processing...",
+                "Silencio detectado. Procesando...",
+              ),
+            );
             try {
               activeRecorder.stop();
             } catch {}
@@ -466,6 +600,7 @@ export function Chat() {
           await processCapturedVoiceInput({
             browserTranscript,
             chunks,
+            locale,
             clearBrowserTranscript: resetBrowserTranscript,
             onSendTranscript: handleSend,
             preferLocalDictationRef,
@@ -483,21 +618,39 @@ export function Chat() {
           setIsRecording(false);
           stopBrowserRecognition(false);
           cleanupMediaStream();
-          setChatError("Falha durante a gravacao de audio.");
+          setChatError(
+            t(
+              "Falha durante a gravacao de audio.",
+              "Audio recording failed.",
+              "Fallo durante la grabacion de audio.",
+            ),
+          );
           resetBrowserTranscript();
         };
 
         recorder.start(250);
         recordingStartedAtRef.current = Date.now();
         setIsRecording(true);
-        setBackendStatus("Microfone ativo. Fale normalmente e a captura encerra apos 1,5s de silencio.");
+        setBackendStatus(
+          t(
+            "Microfone ativo. Fale normalmente e a captura encerra apos 1,5s de silencio.",
+            "Microphone active. Speak normally and capture ends after 1.5s of silence.",
+            "Microfono activo. Habla normalmente y la captura termina tras 1.5s de silencio.",
+          ),
+        );
         return;
       } catch (error) {
         stopBrowserRecognition(false);
         cleanupMediaStream();
         setIsRecording(false);
-        const details = error instanceof Error ? error.message : "Nao consegui acessar o microfone.";
-        setChatError(`Nao consegui acessar o microfone: ${details}`);
+        const details = error instanceof Error ? error.message : t("Nao consegui acessar o microfone.", "I could not access the microphone.", "No pude acceder al microfono.");
+        setChatError(
+          t(
+            `Nao consegui acessar o microfone: ${details}`,
+            `I could not access the microphone: ${details}`,
+            `No pude acceder al microfono: ${details}`,
+          ),
+        );
         resetBrowserTranscript();
       }
     }
@@ -509,7 +662,7 @@ export function Chat() {
         speechTranscriptRef.current = "";
         speechHadErrorRef.current = false;
 
-        recognition.lang = "pt-BR";
+        recognition.lang = languageOption.speechRecognitionLang;
         recognition.interimResults = true;
         recognition.continuous = false;
         recognition.maxAlternatives = 1;
@@ -536,17 +689,31 @@ export function Chat() {
 
           const preview = (resolvedFinal || interimText).trim();
           if (preview) {
-            setBackendStatus(`Ouvindo: "${preview}"`);
+            setBackendStatus(
+              t(`Ouvindo: "${preview}"`, `Listening: "${preview}"`, `Escuchando: "${preview}"`),
+            );
             setTranscriptPreview(preview);
           }
         };
 
         recognition.onerror = (event: any) => {
           speechHadErrorRef.current = true;
-          const errorName = String(event?.error || "erro desconhecido");
+          const errorName = String(event?.error || t("erro desconhecido", "unknown error", "error desconocido"));
           console.warn(`Falha no reconhecimento de voz: ${errorName}`);
-          setChatError("Nao foi possivel usar o reconhecimento de voz agora.");
-          setBackendStatus("Reconhecimento de voz indisponivel");
+          setChatError(
+            t(
+              "Nao foi possivel usar o reconhecimento de voz agora.",
+              "Voice recognition is unavailable right now.",
+              "No fue posible usar el reconocimiento de voz ahora.",
+            ),
+          );
+          setBackendStatus(
+            t(
+              "Reconhecimento de voz indisponivel",
+              "Voice recognition unavailable",
+              "Reconocimiento de voz no disponible",
+            ),
+          );
           setTranscriptPreview("");
           setIsRecording(false);
         };
@@ -561,13 +728,31 @@ export function Chat() {
           if (hadError) return;
 
           if (!transcript) {
-            setChatError("Nao consegui entender sua fala. Tente novamente.");
-            setBackendStatus(`${auraProviderLabels[selectedProvider]} pronto para conversar`);
+            setChatError(
+              t(
+                "Nao consegui entender sua fala. Tente novamente.",
+                "I could not understand your speech. Please try again.",
+                "No pude entender tu voz. Intenta nuevamente.",
+              ),
+            );
+            setBackendStatus(
+              t(
+                `${auraProviderLabels[selectedProvider]} pronto para conversar`,
+                `${auraProviderLabels[selectedProvider]} ready to chat`,
+                `${auraProviderLabels[selectedProvider]} listo para conversar`,
+              ),
+            );
             return;
           }
 
           setIsVoiceBusy(true);
-          setBackendStatus("Mensagem de voz captada. Enviando...");
+          setBackendStatus(
+            t(
+              "Mensagem de voz captada. Enviando...",
+              "Voice message captured. Sending...",
+              "Mensaje de voz capturado. Enviando...",
+            ),
+          );
           try {
             await handleSend(transcript);
           } finally {
@@ -577,21 +762,39 @@ export function Chat() {
 
         recognition.start();
         setIsRecording(true);
-        setBackendStatus("Ouvindo sua voz...");
+        setBackendStatus(t("Ouvindo sua voz...", "Listening to your voice...", "Escuchando tu voz..."));
         return;
       } catch (error) {
         console.warn("Reconhecimento nativo indisponivel:", error);
-        setChatError("Reconhecimento de voz indisponivel neste momento.");
+        setChatError(
+          t(
+            "Reconhecimento de voz indisponivel neste momento.",
+            "Voice recognition is unavailable right now.",
+            "Reconocimiento de voz no disponible en este momento.",
+          ),
+        );
       }
     }
 
-    setBackendStatus("Microfone indisponivel");
+    setBackendStatus(t("Microfone indisponivel", "Microphone unavailable", "Microfono no disponible"));
     if (!hasGetUserMedia) {
-      setChatError("Seu navegador nao suporta captura de audio para transcricao.");
+      setChatError(
+        t(
+          "Seu navegador nao suporta captura de audio para transcricao.",
+          "Your browser does not support audio capture for transcription.",
+          "Tu navegador no soporta captura de audio para transcripcion.",
+        ),
+      );
       return;
     }
 
-    setChatError("Seu navegador precisa de uma conexao segura para usar o microfone neste dispositivo.");
+    setChatError(
+      t(
+        "Seu navegador precisa de uma conexao segura para usar o microfone neste dispositivo.",
+        "Your browser needs a secure connection to use the microphone on this device.",
+        "Tu navegador necesita una conexion segura para usar el microfono en este dispositivo.",
+      ),
+    );
   };
 
   const handleVoiceToggle = () => {
@@ -610,7 +813,13 @@ export function Chat() {
     setSelectedProvider(provider);
     writeStoredAuraProvider(provider);
     setChatError("");
-    setBackendStatus(`${auraProviderLabels[provider]} selecionado`);
+    setBackendStatus(
+      t(
+        `${auraProviderLabels[provider]} selecionado`,
+        `${auraProviderLabels[provider]} selected`,
+        `${auraProviderLabels[provider]} seleccionado`,
+      ),
+    );
   };
 
   const pageClass = isDarkMode
@@ -689,8 +898,16 @@ export function Chat() {
           <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full" style={auraOrbStyle}>
             <Sparkles className="h-10 w-10 text-white" />
           </div>
-          <h1 className={`mb-4 text-3xl font-bold sm:text-4xl ${titleClass}`}>Experimente a Aura Mind</h1>
-          <p className={subtitleClass}>Converse com a Aura usando o modelo que preferir.</p>
+          <h1 className={`mb-4 text-3xl font-bold sm:text-4xl ${titleClass}`}>
+            {t("Experimente a Aura Mind", "Try Aura Mind", "Prueba Aura Mind")}
+          </h1>
+          <p className={subtitleClass}>
+            {t(
+              "Converse com a Aura usando o modelo que preferir.",
+              "Talk to Aura using the model you prefer.",
+              "Habla con Aura usando el modelo que prefieras.",
+            )}
+          </p>
           <div className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em]" style={auraStatusPillStyle}>
             <span className={`h-2.5 w-2.5 rounded-full ${auraVisual.pulse ? "animate-pulse" : ""}`} style={{ backgroundColor: auraVisual.accent }} />
             {auraVisual.label}
@@ -743,20 +960,24 @@ export function Chat() {
                       : "border border-cyan-200 bg-cyan-50 text-cyan-800"
                   }`}
                 >
-                  Transcricao ao vivo: {transcriptPreview}
+                  {t("Transcricao ao vivo", "Live transcript", "Transcripcion en vivo")}: {transcriptPreview}
                 </div>
               </div>
             )}
 
             {loading && (
               <div className={`text-xs italic ${isDarkMode ? "text-gray-400" : "text-slate-500"}`}>
-                Aura esta processando...
+                {t("Aura esta processando...", "Aura is processing...", "Aura esta procesando...")}
               </div>
             )}
 
             {isVoiceBusy && (
               <div className={`text-xs italic ${isDarkMode ? "text-gray-400" : "text-slate-500"}`}>
-                Aura esta transcrevendo sua voz...
+                {t(
+                  "Aura esta transcrevendo sua voz...",
+                  "Aura is transcribing your voice...",
+                  "Aura esta transcribiendo tu voz...",
+                )}
               </div>
             )}
 
@@ -765,7 +986,9 @@ export function Chat() {
         </div>
 
         <div className="mb-6">
-          <p className={`mb-3 text-sm ${suggestionsLabelClass}`}>Comandos sugeridos:</p>
+          <p className={`mb-3 text-sm ${suggestionsLabelClass}`}>
+            {t("Comandos sugeridos:", "Suggested commands:", "Comandos sugeridos:")}
+          </p>
           <div className="flex flex-wrap gap-2">
             {suggestions.map((suggestion, index) => (
               <button
@@ -786,7 +1009,7 @@ export function Chat() {
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => event.key === "Enter" && handleSend()}
-            placeholder="Digite sua mensagem..."
+            placeholder={t("Digite sua mensagem...", "Type your message...", "Escribe tu mensaje...")}
             disabled={loading || isVoiceBusy || isRecording}
             className={`w-full flex-1 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 ${inputClass}`}
           />
@@ -796,6 +1019,7 @@ export function Chat() {
               onClick={() => handleSend()}
               disabled={loading || isVoiceBusy || isRecording}
               className="rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 p-3 transition-all hover:from-purple-700 hover:to-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-label={t("Enviar mensagem", "Send message", "Enviar mensaje")}
             >
               <Send className="h-5 w-5 text-white" />
             </button>
@@ -804,7 +1028,13 @@ export function Chat() {
               onClick={handleVoiceToggle}
               disabled={loading || isVoiceBusy}
               className={`rounded-xl p-3 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${micButtonClass}`}
-              title={isRecording ? "Parar agora" : "Gravar voz"}
+              aria-label={
+                isRecording
+                  ? t("Parar gravacao de voz", "Stop voice recording", "Detener grabacion de voz")
+                  : t("Gravar mensagem de voz", "Record voice message", "Grabar mensaje de voz")
+              }
+              aria-pressed={isRecording}
+              title={isRecording ? t("Parar agora", "Stop now", "Detener ahora") : t("Gravar voz", "Record voice", "Grabar voz")}
             >
               <Mic className="h-5 w-5" />
             </button>
@@ -816,7 +1046,17 @@ export function Chat() {
                   ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
                   : "bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100"
               }`}
-              title={voiceEnabled ? "Desativar resposta em voz" : "Ativar resposta em voz"}
+              aria-label={
+                voiceEnabled
+                  ? t("Desativar resposta em voz", "Disable voice response", "Desactivar respuesta de voz")
+                  : t("Ativar resposta em voz", "Enable voice response", "Activar respuesta de voz")
+              }
+              aria-pressed={voiceEnabled}
+              title={
+                voiceEnabled
+                  ? t("Desativar resposta em voz", "Disable voice response", "Desactivar respuesta de voz")
+                  : t("Ativar resposta em voz", "Enable voice response", "Activar respuesta de voz")
+              }
             >
               {voiceEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
             </button>
@@ -831,14 +1071,30 @@ export function Chat() {
 
         <p className={`mt-4 text-center text-xs ${infoClass}`}>
           {transcriptPreview
-            ? `Transcricao parcial: "${transcriptPreview}"`
+            ? t(
+              `Transcricao parcial: "${transcriptPreview}"`,
+              `Partial transcript: "${transcriptPreview}"`,
+              `Transcripcion parcial: "${transcriptPreview}"`,
+            )
             : isRecording
-            ? "Microfone ativo: a captura encerra automaticamente apos 1,5s de silencio."
+            ? t(
+              "Microfone ativo: a captura encerra automaticamente apos 1,5s de silencio.",
+              "Microphone active: capture ends automatically after 1.5s of silence.",
+              "Microfono activo: la captura termina automaticamente tras 1.5s de silencio.",
+            )
             : isSpeaking
-            ? "Aura esta falando agora."
+            ? t("Aura esta falando agora.", "Aura is speaking now.", "Aura esta hablando ahora.")
             : voiceEnabled
-            ? `${backendStatus} | resposta em voz ativada`
-            : `${backendStatus} | resposta em voz desativada`}
+            ? t(
+              `${backendStatus} | resposta em voz ativada`,
+              `${backendStatus} | voice response enabled`,
+              `${backendStatus} | respuesta de voz activada`,
+            )
+            : t(
+              `${backendStatus} | resposta em voz desativada`,
+              `${backendStatus} | voice response disabled`,
+              `${backendStatus} | respuesta de voz desactivada`,
+            )}
         </p>
       </div>
     </div>

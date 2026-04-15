@@ -28,6 +28,7 @@ type VoiceActivityMonitorOptions = {
 type ProcessCapturedVoiceInputOptions = {
   browserTranscript: string;
   chunks: Blob[];
+  locale?: string;
   clearBrowserTranscript: () => void;
   onSendTranscript: (transcript: string) => Promise<void>;
   preferLocalDictationRef: MutableBooleanRef;
@@ -41,6 +42,12 @@ type ProcessCapturedVoiceInputOptions = {
 };
 
 export const cleanVoiceText = (value: string) => String(value || "").replace(/\s+/g, " ").trim();
+
+const translateByLocale = (locale: string | undefined, pt: string, en: string, es: string) => {
+  if (String(locale || "").toLowerCase().startsWith("en")) return en;
+  if (String(locale || "").toLowerCase().startsWith("es")) return es;
+  return pt;
+};
 
 const getAudioContextCtor = () =>
   window.AudioContext || (window as any).webkitAudioContext || null;
@@ -225,6 +232,7 @@ export class VoiceActivityMonitor {
 
 const sendBrowserTranscriptFallback = async (
   transcript: string,
+  locale: string | undefined,
   options: Pick<
     ProcessCapturedVoiceInputOptions,
     "clearBrowserTranscript" | "onSendTranscript" | "setBackendStatus" | "setIsVoiceBusy" | "setTranscriptPreview"
@@ -232,7 +240,14 @@ const sendBrowserTranscriptFallback = async (
 ) => {
   options.setIsVoiceBusy(true);
   try {
-    options.setBackendStatus("Usando ditado do navegador.");
+    options.setBackendStatus(
+      translateByLocale(
+        locale,
+        "Usando ditado do navegador.",
+        "Using browser dictation.",
+        "Usando dictado del navegador.",
+      ),
+    );
     options.setTranscriptPreview(transcript);
     await options.onSendTranscript(transcript);
   } finally {
@@ -244,6 +259,7 @@ const sendBrowserTranscriptFallback = async (
 export const processCapturedVoiceInput = async ({
   browserTranscript,
   chunks,
+  locale,
   clearBrowserTranscript,
   onSendTranscript,
   preferLocalDictationRef,
@@ -259,13 +275,20 @@ export const processCapturedVoiceInput = async ({
 
   if (!chunks.length) {
     if (recordingDurationMs < MIN_RECORDING_TIME_MS && !resolvedBrowserTranscript) {
-      setChatError("Gravacao muito curta. Fale por pelo menos 1 segundo e tente novamente.");
+      setChatError(
+        translateByLocale(
+          locale,
+          "Gravacao muito curta. Fale por pelo menos 1 segundo e tente novamente.",
+          "Recording is too short. Speak for at least 1 second and try again.",
+          "La grabacion es muy corta. Habla por al menos 1 segundo e intenta nuevamente.",
+        ),
+      );
       clearBrowserTranscript();
       return;
     }
 
     if (resolvedBrowserTranscript.length >= MIN_USABLE_TRANSCRIPT_LENGTH) {
-      await sendBrowserTranscriptFallback(resolvedBrowserTranscript, {
+      await sendBrowserTranscriptFallback(resolvedBrowserTranscript, locale, {
         clearBrowserTranscript,
         onSendTranscript,
         setBackendStatus,
@@ -275,7 +298,14 @@ export const processCapturedVoiceInput = async ({
       return;
     }
 
-    setChatError("Nao consegui capturar audio. Tente novamente.");
+    setChatError(
+      translateByLocale(
+        locale,
+        "Nao consegui capturar audio. Tente novamente.",
+        "I could not capture audio. Please try again.",
+        "No pude capturar audio. Intenta nuevamente.",
+      ),
+    );
     clearBrowserTranscript();
     return;
   }
@@ -283,28 +313,70 @@ export const processCapturedVoiceInput = async ({
   const rawBlob = new Blob(chunks, { type: recorderMimeType || "audio/webm" });
   const audioBlob = await convertAudioBlobToWav(rawBlob);
   setIsVoiceBusy(true);
-  setBackendStatus("Transcrevendo sua mensagem...");
-  setTranscriptPreview("Audio captado com sucesso. Transcrevendo...");
+  setBackendStatus(
+    translateByLocale(
+      locale,
+      "Transcrevendo sua mensagem...",
+      "Transcribing your message...",
+      "Transcribiendo tu mensaje...",
+    ),
+  );
+  setTranscriptPreview(
+    translateByLocale(
+      locale,
+      "Audio captado com sucesso. Transcrevendo...",
+      "Audio captured successfully. Transcribing...",
+      "Audio capturado con exito. Transcribiendo...",
+    ),
+  );
 
   try {
-    const transcription = await transcribeAuraAudio(audioBlob);
+    const transcription = await transcribeAuraAudio(audioBlob, { locale });
     const transcriptText = transcription.text.trim();
     preferLocalDictationRef.current = false;
 
     if (!transcriptText) {
-      setChatError("Nao consegui entender sua fala. Tente novamente em um ambiente mais silencioso.");
-      setBackendStatus(`${auraProviderLabels[selectedProvider]} pronto para conversar`);
+      setChatError(
+        translateByLocale(
+          locale,
+          "Nao consegui entender sua fala. Tente novamente em um ambiente mais silencioso.",
+          "I could not understand your speech. Please try again in a quieter place.",
+          "No pude entender tu voz. Intenta de nuevo en un ambiente mas silencioso.",
+        ),
+      );
+      setBackendStatus(
+        translateByLocale(
+          locale,
+          `${auraProviderLabels[selectedProvider]} pronto para conversar`,
+          `${auraProviderLabels[selectedProvider]} ready to chat`,
+          `${auraProviderLabels[selectedProvider]} listo para conversar`,
+        ),
+      );
       setTranscriptPreview("");
       return;
     }
 
-    setBackendStatus("Mensagem pronta para envio");
+    setBackendStatus(
+      translateByLocale(
+        locale,
+        "Mensagem pronta para envio",
+        "Message ready to send",
+        "Mensaje listo para enviar",
+      ),
+    );
     setTranscriptPreview(transcriptText);
     await onSendTranscript(transcriptText);
   } catch (error) {
     if (resolvedBrowserTranscript.length >= MIN_USABLE_TRANSCRIPT_LENGTH) {
       try {
-        setBackendStatus("Usando ditado do navegador.");
+        setBackendStatus(
+          translateByLocale(
+            locale,
+            "Usando ditado do navegador.",
+            "Using browser dictation.",
+            "Usando dictado del navegador.",
+          ),
+        );
         setTranscriptPreview(resolvedBrowserTranscript);
         await onSendTranscript(resolvedBrowserTranscript);
         return;
@@ -314,14 +386,56 @@ export const processCapturedVoiceInput = async ({
     const details = error instanceof Error ? error.message : "Falha ao transcrever audio.";
     if (isAuraQuotaError(details)) {
       preferLocalDictationRef.current = true;
-      setChatError("A voz esta com alta demanda no momento. Tente novamente em instantes.");
-      setBackendStatus("Ditado do navegador priorizado.");
+      setChatError(
+        translateByLocale(
+          locale,
+          "A voz esta com alta demanda no momento. Tente novamente em instantes.",
+          "Voice features are under high demand right now. Try again in a moment.",
+          "Las funciones de voz tienen alta demanda ahora. Intenta de nuevo en unos momentos.",
+        ),
+      );
+      setBackendStatus(
+        translateByLocale(
+          locale,
+          "Ditado do navegador priorizado.",
+          "Browser dictation prioritized.",
+          "Dictado del navegador priorizado.",
+        ),
+      );
     } else if (isAuraConnectionError(details)) {
-      setChatError("A transcricao esta temporariamente indisponivel. Tente novamente.");
-      setBackendStatus("Transcricao temporariamente indisponivel.");
+      setChatError(
+        translateByLocale(
+          locale,
+          "A transcricao esta temporariamente indisponivel. Tente novamente.",
+          "Transcription is temporarily unavailable. Please try again.",
+          "La transcripcion esta temporalmente no disponible. Intenta nuevamente.",
+        ),
+      );
+      setBackendStatus(
+        translateByLocale(
+          locale,
+          "Transcricao temporariamente indisponivel.",
+          "Transcription temporarily unavailable.",
+          "Transcripcion temporalmente no disponible.",
+        ),
+      );
     } else {
-      setChatError("Nao foi possivel transcrever sua mensagem agora.");
-      setBackendStatus("Falha temporaria na transcricao.");
+      setChatError(
+        translateByLocale(
+          locale,
+          "Nao foi possivel transcrever sua mensagem agora.",
+          "It was not possible to transcribe your message right now.",
+          "No fue posible transcribir tu mensaje ahora.",
+        ),
+      );
+      setBackendStatus(
+        translateByLocale(
+          locale,
+          "Falha temporaria na transcricao.",
+          "Temporary transcription failure.",
+          "Falla temporal de transcripcion.",
+        ),
+      );
     }
     setTranscriptPreview("");
   } finally {

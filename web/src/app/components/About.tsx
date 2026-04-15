@@ -1,148 +1,312 @@
-import { Target, Heart, Eye, Zap, ShieldCheck } from "lucide-react";
+import { Heart, Eye, ShieldCheck, Zap } from "lucide-react";
 import aparelhoMetalico from "../../imports/aparelho-metalico.png";
 import { useDarkMode } from "../context/DarkModeContext";
+import { useLanguage } from "../context/LanguageContext";
+
+const t = <T,>(locale: string, pt: T, en: T, es: T): T => {
+  const normalized = String(locale || "").toLowerCase();
+  if (normalized.startsWith("en")) return en;
+  if (normalized.startsWith("es")) return es;
+  return pt;
+};
+
+type ValueCard = {
+  icon: typeof ShieldCheck;
+  title: string;
+  description: string;
+  color: string;
+};
 
 export function About() {
   const { isDarkMode } = useDarkMode();
+  const { locale } = useLanguage();
+
+  const values: ValueCard[] = t(
+    locale,
+    [
+      {
+        icon: ShieldCheck,
+        title: "Etica e Transparencia",
+        description: "Dados tratados com seguranca, rastreabilidade e controle do usuario.",
+        color: "from-blue-500 to-cyan-500",
+      },
+      {
+        icon: Heart,
+        title: "Inteligencia Empatica",
+        description: "A IA acompanha seu contexto para apoiar foco e bem-estar digital.",
+        color: "from-fuchsia-500 to-pink-500",
+      },
+      {
+        icon: Eye,
+        title: "Design Sensorial",
+        description: "Interface visual clara, com feedbacks suaves e sem excesso de ruido.",
+        color: "from-indigo-500 to-blue-500",
+      },
+      {
+        icon: Zap,
+        title: "Fluidez Tecnologica",
+        description: "Integracoes que funcionam em segundo plano sem quebrar sua rotina.",
+        color: "from-violet-500 to-purple-500",
+      },
+    ],
+    [
+      {
+        icon: ShieldCheck,
+        title: "Ethics & Transparency",
+        description: "Data is handled with security, traceability and user control.",
+        color: "from-blue-500 to-cyan-500",
+      },
+      {
+        icon: Heart,
+        title: "Empathetic Intelligence",
+        description: "AI understands your context to protect focus and digital well-being.",
+        color: "from-fuchsia-500 to-pink-500",
+      },
+      {
+        icon: Eye,
+        title: "Sensory Design",
+        description: "Clear visual language with subtle feedback and low cognitive noise.",
+        color: "from-indigo-500 to-blue-500",
+      },
+      {
+        icon: Zap,
+        title: "Technological Flow",
+        description: "Integrations run in the background without breaking your routine.",
+        color: "from-violet-500 to-purple-500",
+      },
+    ],
+    [
+      {
+        icon: ShieldCheck,
+        title: "Etica y Transparencia",
+        description: "Los datos se tratan con seguridad, trazabilidad y control del usuario.",
+        color: "from-blue-500 to-cyan-500",
+      },
+      {
+        icon: Heart,
+        title: "Inteligencia Empatica",
+        description: "La IA entiende tu contexto para proteger foco y bienestar digital.",
+        color: "from-fuchsia-500 to-pink-500",
+      },
+      {
+        icon: Eye,
+        title: "Diseno Sensorial",
+        description: "Interfaz clara con feedback suave y menor ruido cognitivo.",
+        color: "from-indigo-500 to-blue-500",
+      },
+      {
+        icon: Zap,
+        title: "Fluidez Tecnologica",
+        description: "Integraciones en segundo plano sin romper tu rutina.",
+        color: "from-violet-500 to-purple-500",
+      },
+    ],
+  );
+
+  const members = ["Leonardo de Carvalho", "Lucas Tome Goncalves", "Aura"];
 
   return (
-    <div className={`py-20 transition-colors duration-300 ${isDarkMode ? 'bg-gray-900' : 'bg-[linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]'}`}>
+    <div
+      className={`py-20 transition-colors duration-300 ${isDarkMode
+        ? "bg-gray-900"
+        : "bg-[radial-gradient(circle_at_14%_18%,rgba(59,130,246,0.14),transparent_35%),radial-gradient(circle_at_88%_10%,rgba(99,102,241,0.1),transparent_32%),linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]"
+        }`}
+    >
       <div className="mx-auto max-w-7xl px-6 lg:px-8">
-        {/* Header */}
-        <div className="text-center mb-16">
-          <h1 className={`text-4xl md:text-5xl font-bold mb-4 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-            Sobre Nós
+        <div className="mb-16 text-center">
+          <h1 className={`mb-4 text-4xl font-bold text-balance md:text-5xl ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+            {t(locale, "Sobre Nos", "About Us", "Sobre Nosotros")}
           </h1>
-          <p className={`text-xl max-w-2xl mx-auto ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>
-            Conheça a história e os propósitos por trás da Aura Mind e da nossa interface luminosa inteligente.
+          <p className={`mx-auto max-w-3xl text-lg md:text-xl ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>
+            {t(
+              locale,
+              "Conheça a história e os propósitos por trás da Aura Mind e da nossa interface luminosa inteligente.",
+              "Discover the history and purposes behind Aura Mind and our intelligent luminous interface.",
+              "Conozca la historia y los propósitos detrás de Aura Mind y nuestra interfaz luminosa inteligente.",
+            )}
           </p>
         </div>
 
-        {/* Missão e Visão */}
-        <div className="grid md:grid-cols-2 gap-8 mb-16">
-          <div className={`rounded-3xl p-10 text-center shadow-lg transition-transform hover:-translate-y-1 ${isDarkMode ? 'bg-gradient-to-br from-blue-800 to-blue-900' : 'bg-gradient-to-br from-blue-500 to-indigo-600'} text-white`}>
-            <h2 className="text-3xl font-bold mb-4">Nossa Missão</h2>
-            <p className="text-lg leading-relaxed text-blue-100">
-              Empoderar a criatividade e a produtividade humana por meio de uma inteligência artificial integrada, capaz de unificar dispositivos e oferecer assistência cognitiva natural através de voz e luz.
+        <div className="mb-14 grid gap-8 md:grid-cols-2">
+          <article
+            className={`rounded-3xl border p-8 shadow-lg ${isDarkMode ? "border-blue-800 bg-blue-950/45 text-blue-100" : "border-blue-100 bg-white/90 text-slate-700"
+              }`}
+          >
+            <h2 className={`mb-4 text-2xl font-semibold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+              {t(locale, "Nossa Missao", "Our Mission", "Nuestra Mision")}
+            </h2>
+            <p className="leading-relaxed">
+              {t(
+                locale,
+                "Empoderar a criatividade e a produtividade humana por meio de uma IA integrada, unificando dispositivos e oferecendo assistência cognitiva natural via voz e luz.",
+                "Empowering human creativity and productivity through integrated AI, unifying devices and offering natural cognitive assistance via voice and light.",
+                "Empoderar la creatividad y la productividad humana a través de una IA integrada, unificando dispositivos y ofreciendo asistencia cognitiva natural mediante voz y luz.",
+              )}
             </p>
-          </div>
-          <div className={`rounded-3xl p-10 text-center shadow-lg transition-transform hover:-translate-y-1 ${isDarkMode ? 'bg-gradient-to-br from-purple-800 to-purple-900' : 'bg-gradient-to-br from-violet-500 to-purple-600'} text-white`}>
-            <h2 className="text-3xl font-bold mb-4">Nossa Visão</h2>
-            <p className="text-lg leading-relaxed text-purple-100">
-              Consolidar-se como principal interface de interação humano-computador, transformando a tecnologia em colaboradora ativa e inteligente nos ambientes pessoais e profissionais.
+          </article>
+
+          <article
+            className={`rounded-3xl border p-8 shadow-lg ${isDarkMode ? "border-violet-800 bg-violet-950/45 text-violet-100" : "border-blue-100 bg-white/90 text-slate-700"
+              }`}
+          >
+            <h2 className={`mb-4 text-2xl font-semibold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+              {t(locale, "Nossa Visao", "Our Vision", "Nuestra Vision")}
+            </h2>
+            <p className="leading-relaxed">
+              {t(
+                locale,
+                "Consolidar-se como a principal interface de interação humano-computador, transformando a tecnologia em uma colaboradora ativa e inteligente em ambientes pessoais e profissionais.",
+                "To become the premier human-computer interaction interface, transforming technology into an active, intelligent collaborator in personal and professional environments.",
+                "Consolidarse como la principal interfaz de interacción humano-computadora, transformando la tecnología en una colaboradora activa e inteligente en entornos personales y profesionales.",
+              )}
             </p>
-          </div>
+          </article>
         </div>
 
-        {/* Valores */}
-        <div className="mb-20">
-          <h2 className={`text-3xl font-bold mb-12 text-center ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-            Nossos Valores
+        <section className="mb-20">
+          <h2 className={`mb-10 text-center text-3xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+            {t(locale, "Nossos Valores", "Our Values", "Nuestros Valores")}
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {[
-              {
-                icon: ShieldCheck,
-                title: "Ética e Transparência",
-                description: "Tratamento de dados seguro e controle total sobre suas informações.",
-                color: "from-blue-500 to-blue-600",
-              },
-              {
-                icon: Heart,
-                title: "Inteligência Empática",
-                description: "IA que compreende suas necessidades e se adapta ao seu estado cognitivo.",
-                color: "from-purple-500 to-purple-600",
-              },
-              {
-                icon: Eye,
-                title: "Design Sensorial",
-                description: "Interface luminosa que comunica de forma fluida sem interromper seu foco.",
-                color: "from-pink-500 to-rose-500",
-              },
-              {
-                icon: Zap,
-                title: "Fluidez Tecnológica",
-                description: "Integração perfeita e invisível ao seu ecossistema de dispositivos diários.",
-                color: "from-indigo-500 to-purple-500",
-              },
-            ].map((value, index) => (
-              <div key={index} className={`rounded-2xl p-8 text-center transition-all hover:-translate-y-1 ${isDarkMode ? 'bg-gray-800 border border-gray-700 hover:bg-gray-750' : 'bg-white border border-blue-100 hover:shadow-md'}`}>
-                <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${value.color} flex items-center justify-center mx-auto mb-6 shadow-lg`}>
-                  <value.icon className="w-8 h-8 text-white" />
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            {values.map((value) => (
+              <article
+                key={value.title}
+                className={`rounded-2xl border p-6 transition-transform duration-300 hover:-translate-y-1 ${isDarkMode ? "border-gray-700 bg-gray-800" : "border-blue-100 bg-white/90 shadow-sm"
+                  }`}
+              >
+                <div className={`mb-4 inline-flex rounded-2xl bg-gradient-to-br p-3 text-white ${value.color}`}>
+                  <value.icon className="h-6 w-6" />
                 </div>
-                <h3 className={`text-xl font-semibold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{value.title}</h3>
-                <p className={isDarkMode ? 'text-gray-400' : 'text-slate-600'}>{value.description}</p>
-              </div>
+                <h3 className={`mb-2 text-lg font-semibold ${isDarkMode ? "text-white" : "text-gray-900"}`}>{value.title}</h3>
+                <p className={`text-sm leading-relaxed ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>{value.description}</p>
+              </article>
             ))}
           </div>
-        </div>
+        </section>
 
-        {/* História e Visão de Produto */}
-        <div className="grid lg:grid-cols-2 gap-12 items-center mb-20">
-          <div className="order-2 lg:order-1">
-            <h2 className={`text-3xl font-bold mb-6 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-              Nossa História e o Eco Mind
-            </h2>
-            <div className={`space-y-5 text-lg leading-relaxed ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-              <p>
-                A Aura Mind nasceu no início de 2026, no contexto acadêmico da Fatec Zona Sul, durante a disciplina de Experiência do Usuário (UX). O projeto foi idealizado motivado por uma dor latente na era digital: a <strong className={isDarkMode ? 'text-purple-400' : 'text-purple-600'}>fadiga digital e a sobrecarga constante de notificações</strong> em múltiplos dispositivos.
-              </p>
-              <p>
-                Observamos que estudantes e profissionais de tecnologia sofriam interrupções constantes que prejudicavam o "estado de foco" e a produtividade. A necessidade de consultar a tela a cada alerta gerava ansiedade e perda de concentração.
-              </p>
-              <p>
-                <strong>A Visão do Produto:</strong> A ideia central foi criar um assistente virtual multimodal que não dependesse exclusivamente de telas. Assim surgiu o <strong className={isDarkMode ? 'text-blue-400' : 'text-blue-600'}>Eco Mind</strong>, um dispositivo de iluminação inteligente que utiliza a luz ambiental como interface primária:
-              </p>
-              <ul className="list-disc pl-5 space-y-2">
-                <li><strong>Comunicação Visual Ambiental:</strong> A luz muda de tom e intensidade de forma sutil para informar eventos (alertas, processamento) sem interromper a atividade principal do usuário.</li>
-                <li><strong>Modo de Foco:</strong> Durante períodos de alta concentração, o sistema mantém uma iluminação âmbar estável, sinalizando e auxiliando no conforto cognitivo.</li>
-              </ul>
-              <p>
-                Hoje, o projeto Aura Mind representa o equilíbrio entre a automação inteligente e o design emocional, servindo como uma ponte para a próxima onda digital onde a tecnologia atua como uma parceira silenciosa e eficiente.
-              </p>
-            </div>
-          </div>
-          
-          <div className={`order-1 lg:order-2 rounded-[3rem] p-8 lg:p-12 flex items-center justify-center relative overflow-hidden ${isDarkMode ? 'bg-gradient-to-br from-gray-800 to-gray-900 border border-gray-700' : 'bg-gradient-to-br from-white to-blue-50 border border-blue-100 shadow-[0_20px_60px_rgba(30,64,175,0.12)]'}`}>
-            {/* Elementos decorativos de fundo */}
-            <div className="absolute top-0 right-0 w-64 h-64 bg-purple-500/10 blur-[80px] rounded-full"></div>
-            <div className="absolute bottom-0 left-0 w-64 h-64 bg-blue-500/10 blur-[80px] rounded-full"></div>
-            
-            <div className="text-center relative z-10 w-full">
-              <div className="text-3xl md:text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-purple-500 mb-8">
-                Design e Inovação
-              </div>
-              <div className="flex items-center justify-center">
-                <img
-                  src={aparelhoMetalico}
-                  alt="Aparelho Eco Mind"
-                  className="w-full max-w-[400px] h-auto object-contain drop-shadow-[0_20px_50px_rgba(0,0,0,0.15)] hover:scale-105 transition-transform duration-500"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+<section className="mb-20 grid items-center gap-12 lg:grid-cols-2">
+  <div>
+    <h2 className={`mb-4 text-3xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+      {t(locale, "Nossa Gênese: O Ecossistema Aura Mind", "Our Genesis: The Aura Mind Ecosystem", "Nuestra Génesis: El Ecosistema Aura Mind")}
+    </h2>
+    <p className={`mb-6 leading-relaxed ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
+      {t(
+        locale,
+        "A Aura Mind emergiu no início de 2026, na Fatec Zona Sul, fundamentada em pesquisas de Experiência do Usuário (UX). O projeto nasceu da necessidade crítica de mitigar a fadiga digital e a fragmentação da atenção causada pelo excesso de notificações em interfaces convencionais.",
+        "Aura Mind emerged in early 2026 at Fatec Zona Sul, grounded in User Experience (UX) research. The project was born from the critical need to mitigate digital fatigue and attention fragmentation caused by notification overload in conventional interfaces.",
+        "Aura Mind surgió a principios de 2026 en Fatec Zona Sul, fundamentada en investigaciones de Experiencia de Usuario (UX). El proyecto nació de la necesidad crítica de mitigar la fatiga digital y la fragmentación de la atención causada por el exceso de notificaciones."
+      )}
+    </p>
 
-        {/* Team Section */}
-        <div className={`rounded-3xl p-12 text-center ${isDarkMode ? 'bg-gray-800 border border-gray-700' : 'bg-white border border-blue-100 shadow-sm'}`}>
-          <h2 className={`text-3xl font-bold mb-4 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-            Nossa Equipe
+    <div className={`space-y-6 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
+      <div>
+        <h4 className="font-semibold text-blue-500">
+          {t(locale, "O Desafio Cognitivo", "The Cognitive Challenge", "El Desafío Cognitivo")}
+        </h4>
+        <p>
+          {t(
+            locale,
+            "Identificamos que a dependência absoluta de telas para cada interação digital gera um ciclo de ansiedade e quebra constante do 'estado de flow'. A Aura Mind propõe uma mudança de paradigma: a transição da computação intrusiva para a computação pervasiva e silenciosa.",
+            "We identified that absolute screen dependency for every digital interaction creates a cycle of anxiety and constant disruption of the 'flow state'. Aura Mind proposes a paradigm shift: the transition from intrusive computing to pervasive, silent computing.",
+            "Identificamos que la dependencia absoluta de las pantallas genera un ciclo de ansiedad y ruptura del 'estado de flow'. Aura Mind propone un cambio de paradigma: la transición de la computación intrusiva a la computación silenciosa."
+          )}
+        </p>
+      </div>
+
+      <div>
+        <h4 className="font-semibold text-blue-500">
+          {t(locale, "A Visão Eco Mind", "The Eco Mind Vision", "La Visión Eco Mind")}
+        </h4>
+        <p className="mb-4">
+          {t(
+            locale,
+            "O Eco Mind é a materialização física dessa filosofia. Um hardware inteligente que utiliza luz e voz como camadas de interface primárias, devolvendo ao usuário o controle sobre seu ambiente:",
+            "Eco Mind is the physical embodiment of this philosophy. Intelligent hardware that uses light and voice as primary interface layers, giving the user control back over their environment:",
+            "Eco Mind es la materialización física de esta filosofía. Un hardware inteligente que utiliza luz y voz como capas de interfaz primarias, devolviendo al usuario el control de su entorno:"
+          )}
+        </p>
+        
+        <ul className="list-none space-y-4">
+          <li className="flex gap-3">
+            <span className="text-blue-500">✦</span>
+            <span>
+              <strong>{t(locale, "Biofeedback Luminoso:", "Luminous Biofeedback:", "Biofeedback Lumínico:")}</strong>
+              {" "}{t(locale, "Algoritmos que traduzem dados complexos em gradientes de luz orgânicos, reduzindo a carga cognitiva.", "Algorithms that translate complex data into organic light gradients, reducing cognitive load.", "Algoritmos que traducen datos complejos en gradientes de luz orgánicos.")}
+            </span>
+          </li>
+          <li className="flex gap-3">
+            <span className="text-blue-500">✦</span>
+            <span>
+              <strong>{t(locale, "Arquitetura de Foco:", "Focus Architecture:", "Arquitectura de Enfoque:")}</strong>
+              {" "}{t(locale, "Iluminação dinâmica que se adapta ao ritmo circadiano e aos períodos de deep work do usuário.", "Dynamic lighting that adapts to circadian rhythms and the user's deep work periods.", "Iluminación dinámica que se adapta al ritmo circadiano y periodos de trabajo profundo.")}
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <p className="border-l-2 border-blue-500 pl-4 font-medium italic">
+        {t(
+          locale,
+          "Hoje, somos a fronteira entre a automação de alta performance e o design emocional, redefinindo como humanos e IAs coexistem.",
+          "Today, we stand at the frontier of high-performance automation and emotional design, redefining how humans and AI coexist.",
+          "Hoy, somos la frontera entre la automatización de alto rendimiento y el diseño emocional, redefiniendo la coexistencia entre humanos e IA."
+        )}
+      </p>
+    </div>
+  </div>
+
+  {/* O bloco da imagem permanece o mesmo, garantindo a consistência visual */}
+  <div
+    className={`relative overflow-hidden rounded-[2.5rem] border p-8 ${isDarkMode
+      ? "border-gray-700 bg-gradient-to-br from-gray-800 to-gray-900"
+      : "border-blue-100 bg-gradient-to-br from-white to-blue-50 shadow-[0_20px_60px_rgba(30,64,175,0.12)]"
+      }`}
+  >
+    <div className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 rounded-full bg-blue-500/10 blur-3xl" />
+    <div className="pointer-events-none absolute -bottom-12 -left-12 h-52 w-52 rounded-full bg-indigo-500/10 blur-3xl" />
+
+    <h3 className="mb-6 text-center text-2xl font-semibold text-transparent bg-gradient-to-r from-blue-500 to-indigo-500 bg-clip-text">
+      {t(locale, "Design e Inovação", "Design and Innovation", "Diseño e Innovación")}
+    </h3>
+    <img
+      src={aparelhoMetalico}
+      alt="Aura Mind Eco Mind Device"
+      className="mx-auto h-auto w-full max-w-[420px] object-contain drop-shadow-[0_20px_50px_rgba(0,0,0,0.18)]"
+    />
+  </div>
+</section>
+
+        <section
+          className={`rounded-3xl border p-10 text-center ${isDarkMode ? "border-gray-700 bg-gray-800" : "border-blue-100 bg-white/90 shadow-sm"
+            }`}
+        >
+          <h2 className={`mb-3 text-3xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+            {t(locale, "Nossa Equipe", "Our Team", "Nuestro Equipo")}
           </h2>
-          <p className={`text-lg mb-10 max-w-2xl mx-auto ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>
-            Um time diverso de especialistas apaixonados por tecnologia, design e inovação, trabalhando juntos para redefinir a interação humano-computador.
+          <p className={`mx-auto mb-8 max-w-3xl ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>
+            {t(
+              locale,
+              "Um time multidisciplinar de UX, produto e engenharia construindo uma assistente mais humana e objetiva.",
+              "A multidisciplinary team from UX, product and engineering building a more human and practical assistant.",
+              "Un equipo multidisciplinario de UX, producto e ingenieria construyendo una asistente mas humana y practica.",
+            )}
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-            {["Leonardo de Carvalho", "Lucas Tomé Gonçalves", "Wanderson Baptista Cruz"].map((member) => (
-              <div key={member} className={`rounded-2xl p-8 border ${isDarkMode ? 'bg-gray-750 border-gray-600 hover:bg-gray-700' : 'bg-white border-blue-100 hover:shadow-lg'} transition-all duration-300`}>
-                <div className="w-20 h-20 bg-gradient-to-br from-blue-500 to-purple-500 rounded-full mx-auto mb-4 shadow-md flex items-center justify-center text-white text-3xl font-bold">
+          <div className="mx-auto grid max-w-5xl gap-6 md:grid-cols-3">
+            {members.map((member) => (
+              <article
+                key={member}
+                className={`rounded-2xl border p-6 ${isDarkMode ? "border-gray-600 bg-gray-900/40" : "border-blue-100 bg-white shadow-sm"
+                  }`}
+              >
+                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 text-lg font-bold text-white">
                   {member.charAt(0)}
                 </div>
-                <p className={`font-semibold text-lg ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{member}</p>
-                <p className={`text-sm mt-1 ${isDarkMode ? 'text-purple-400' : 'text-violet-600'}`}>UX/UI & Dev</p>
-              </div>
+                <p className={`font-semibold ${isDarkMode ? "text-white" : "text-gray-900"}`}>{member}</p>
+                <p className={`mt-1 text-sm ${isDarkMode ? "text-blue-300" : "text-blue-700"}`}>UX/UI & Dev</p>
+              </article>
             ))}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

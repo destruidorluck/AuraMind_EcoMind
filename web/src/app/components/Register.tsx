@@ -3,11 +3,21 @@ import { useState } from "react";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, Lock, Mail, User } from "lucide-react";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
+
+const t = <T,>(locale: string, pt: T, en: T, es: T): T => {
+  const normalized = String(locale || "").toLowerCase();
+  if (normalized.startsWith("en")) return en;
+  if (normalized.startsWith("es")) return es;
+  return pt;
+};
 
 export function Register() {
   const navigate = useNavigate();
   const { isDarkMode } = useDarkMode();
+  const { locale } = useLanguage();
   const { isAuthenticated, isLoadingAuth, registerWithEmail } = useAuth();
+  const tr = <T,>(pt: T, en: T, es: T) => t(locale, pt, en, es);
 
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -30,13 +40,17 @@ export function Register() {
     const password = formData.password.trim();
 
     if (name.length < 3) {
-      nextErrors.name = "Informe seu nome completo.";
+      nextErrors.name = tr("Informe seu nome completo.", "Enter your full name.", "Ingresa tu nombre completo.");
     }
     if (!isValidEmail(email)) {
-      nextErrors.email = "Informe um email valido.";
+      nextErrors.email = tr("Informe um email valido.", "Enter a valid email.", "Ingresa un email valido.");
     }
     if (password.length < 6) {
-      nextErrors.password = "A senha precisa ter ao menos 6 caracteres.";
+      nextErrors.password = tr(
+        "A senha precisa ter ao menos 6 caracteres.",
+        "Password must have at least 6 characters.",
+        "La contrasena debe tener al menos 6 caracteres.",
+      );
     }
 
     setErrors(nextErrors);
@@ -47,7 +61,14 @@ export function Register() {
     event.preventDefault();
 
     if (!validateForm()) {
-      setFeedback({ type: "error", message: "Revise os campos antes de criar a conta." });
+      setFeedback({
+        type: "error",
+        message: tr(
+          "Revise os campos antes de criar a conta.",
+          "Review the fields before creating your account.",
+          "Revisa los campos antes de crear tu cuenta.",
+        ),
+      });
       return;
     }
 
@@ -63,7 +84,11 @@ export function Register() {
       if (result.requiresEmailConfirmation) {
         setFeedback({
           type: "success",
-          message: "Conta criada. Verifique seu email para confirmar o acesso antes de entrar.",
+          message: tr(
+            "Conta criada. Verifique seu email para confirmar o acesso antes de entrar.",
+            "Account created. Check your email to confirm access before signing in.",
+            "Cuenta creada. Revisa tu email para confirmar el acceso antes de entrar.",
+          ),
         });
         return;
       }
@@ -71,15 +96,29 @@ export function Register() {
       if (!result.user) {
         setFeedback({
           type: "success",
-          message: "Conta criada. Finalize a confirmacao enviada por email para concluir o acesso.",
+          message: tr(
+            "Conta criada. Finalize a confirmacao enviada por email para concluir o acesso.",
+            "Account created. Complete the email confirmation to finish access setup.",
+            "Cuenta creada. Completa la confirmacion por email para finalizar el acceso.",
+          ),
         });
         return;
       }
 
-      setFeedback({ type: "success", message: `Conta criada. Ola, ${result.user.name}! Redirecionando...` });
+      setFeedback({
+        type: "success",
+        message: tr(
+          `Conta criada. Ola, ${result.user.name}! Redirecionando...`,
+          `Account created. Hi, ${result.user.name}! Redirecting...`,
+          `Cuenta creada. Hola, ${result.user.name}! Redirigiendo...`,
+        ),
+      });
       window.setTimeout(() => navigate("/conta"), 700);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Nao foi possivel criar a conta.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : tr("Nao foi possivel criar a conta.", "Could not create the account.", "No fue posible crear la cuenta.");
       setFeedback({ type: "error", message });
     } finally {
       setIsSubmitting(false);
@@ -105,7 +144,7 @@ export function Register() {
           }`}
         >
           <LoaderCircle className="w-5 h-5 animate-spin" />
-          Preparando cadastro...
+          {tr("Preparando cadastro...", "Preparing sign up...", "Preparando registro...")}
         </div>
       </div>
     );
@@ -131,8 +170,16 @@ export function Register() {
         }`}
       >
         <div className="text-center mb-8">
-          <h1 className={`text-3xl font-bold mb-2 ${isDarkMode ? "text-white" : "text-gray-900"}`}>Criar conta</h1>
-          <p className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-600"}`}>Crie sua conta para continuar sua jornada na Aura Mind.</p>
+          <h1 className={`text-3xl font-bold mb-2 ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+            {tr("Criar conta", "Create account", "Crear cuenta")}
+          </h1>
+          <p className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-600"}`}>
+            {tr(
+              "Crie sua conta para continuar sua jornada na Aura Mind.",
+              "Create your account to continue your Aura Mind journey.",
+              "Crea tu cuenta para continuar tu jornada con Aura Mind.",
+            )}
+          </p>
         </div>
 
         {feedback && (
@@ -161,7 +208,7 @@ export function Register() {
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
             <label htmlFor="name" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-              Nome completo
+              {tr("Nome completo", "Full name", "Nombre completo")}
             </label>
             <div className="relative">
               <User
@@ -176,7 +223,7 @@ export function Register() {
                 value={formData.name}
                 onChange={handleChange}
                 required
-                placeholder="Seu nome"
+                placeholder={tr("Seu nome", "Your name", "Tu nombre")}
                 className={`w-full pl-11 pr-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                   errors.name
                     ? "border-rose-500"
@@ -191,7 +238,7 @@ export function Register() {
 
           <div>
             <label htmlFor="email" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-              Email
+              {tr("Email", "Email", "Email")}
             </label>
             <div className="relative">
               <Mail
@@ -206,7 +253,7 @@ export function Register() {
                 value={formData.email}
                 onChange={handleChange}
                 required
-                placeholder="seu@email.com"
+                placeholder={tr("seu@email.com", "your@email.com", "tu@email.com")}
                 className={`w-full pl-11 pr-4 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                   errors.email
                     ? "border-rose-500"
@@ -221,7 +268,7 @@ export function Register() {
 
           <div>
             <label htmlFor="password" className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
-              Senha
+              {tr("Senha", "Password", "Contrasena")}
             </label>
             <div className="relative">
               <Lock
@@ -236,7 +283,7 @@ export function Register() {
                 value={formData.password}
                 onChange={handleChange}
                 required
-                placeholder="Digite sua senha"
+                placeholder={tr("Digite sua senha", "Enter your password", "Ingresa tu contrasena")}
                 className={`w-full pl-11 pr-12 py-3 rounded-xl border-2 focus:outline-none transition-colors ${
                   errors.password
                     ? "border-rose-500"
@@ -266,19 +313,19 @@ export function Register() {
             {isSubmitting ? (
               <span className="inline-flex items-center gap-2">
                 <LoaderCircle className="w-4 h-4 animate-spin" />
-                Criando conta...
+                {tr("Criando conta...", "Creating account...", "Creando cuenta...")}
               </span>
             ) : (
-              "Criar conta"
+              tr("Criar conta", "Create account", "Crear cuenta")
             )}
           </button>
         </form>
 
         <div className="mt-6 text-center">
           <p className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-600"}`}>
-            Ja tem uma conta?{" "}
+            {tr("Ja tem uma conta?", "Already have an account?", "Ya tienes una cuenta?")}{" "}
             <Link to="/login" className="text-blue-600 hover:text-blue-700 font-medium transition-colors">
-              Entrar
+              {tr("Entrar", "Sign in", "Entrar")}
             </Link>
           </p>
         </div>
@@ -288,19 +335,23 @@ export function Register() {
             to="/"
             className={`text-sm hover:underline ${isDarkMode ? "text-gray-500 hover:text-gray-400" : "text-gray-500 hover:text-gray-700"}`}
           >
-            &larr; Voltar para home
+            {tr("< Voltar para home", "< Back to home", "< Volver al inicio")}
           </Link>
         </div>
 
         <div className={`mt-6 pt-6 border-t text-center ${isDarkMode ? "border-gray-700" : "border-gray-200"}`}>
           <p className={`text-xs ${isDarkMode ? "text-gray-500" : "text-gray-500"}`}>
-            Ao criar uma conta, voce concorda com nossos{" "}
+            {tr(
+              "Ao criar uma conta, voce concorda com nossos",
+              "By creating an account, you agree to our",
+              "Al crear una cuenta, aceptas nuestros",
+            )}{" "}
             <Link to="/termos" className="text-blue-600 hover:underline">
-              Termos de Uso
+              {tr("Termos de Uso", "Terms of Use", "Terminos de Uso")}
             </Link>{" "}
-            e{" "}
+            {tr("e", "and", "y")}{" "}
             <Link to="/privacidade" className="text-blue-600 hover:underline">
-              Politica de Privacidade
+              {tr("Politica de Privacidade", "Privacy Policy", "Politica de Privacidad")}
             </Link>
           </p>
         </div>

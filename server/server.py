@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import asyncio
 import base64
@@ -204,7 +204,91 @@ AURA_API_CONNECTORS_FILE = resolve_env_path(
 )
 
 
-def build_gemini_tts_prompt(text: str) -> str:
+def normalize_locale_code(raw_locale: Any) -> str:
+    normalized = clean_text(raw_locale).replace("_", "-").lower()
+    if normalized.startswith("en"):
+        return "en-US"
+    if normalized.startswith("es"):
+        return "es-ES"
+    return "pt-BR"
+
+
+def resolve_response_locale(client_context: dict[str, Any] | None, payload_locale: Any = None) -> str:
+    if payload_locale not in (None, ""):
+        return normalize_locale_code(payload_locale)
+    if isinstance(client_context, dict):
+        return normalize_locale_code(client_context.get("locale"))
+    return "pt-BR"
+
+
+def build_language_instruction(locale_code: str) -> str:
+    locale = normalize_locale_code(locale_code)
+    if locale.startswith("en"):
+        return (
+            "Language rule: answer in US English. "
+            "Keep a warm and concise tone, natural for voice."
+        )
+    if locale.startswith("es"):
+        return (
+            "Regla de idioma: responde en espanol. "
+            "Mantiene un tono cercano, natural y claro para voz."
+        )
+    return (
+        "Regra de idioma: responda em portugues do Brasil. "
+        "Mantenha tom natural, claro e acolhedor para voz."
+    )
+
+
+def build_effective_system_prompt(locale_code: str) -> str:
+    return f"{SYSTEM_PROMPT}\n\n{build_language_instruction(locale_code)}".strip()
+
+
+def resolve_transcription_language_map(locale_code: str) -> dict[str, str]:
+    locale = normalize_locale_code(locale_code)
+    if locale.startswith("en"):
+        return {
+            "speech_recognition": "en-US",
+            "whisper": "en",
+            "openai": "en",
+            "transkriptor": "en-US",
+        }
+    if locale.startswith("es"):
+        return {
+            "speech_recognition": "es-ES",
+            "whisper": "es",
+            "openai": "es",
+            "transkriptor": "es-ES",
+        }
+    return {
+        "speech_recognition": "pt-BR",
+        "whisper": "pt",
+        "openai": "pt",
+        "transkriptor": "pt-BR",
+    }
+
+
+def build_voice_prompt_for_locale(locale_code: str) -> str:
+    locale = normalize_locale_code(locale_code)
+    if locale.startswith("en"):
+        return (
+            "Speak in natural US English with a premium, calm and human tone. "
+            "Keep gentle pacing, clear articulation and warm prosody."
+        )
+    if locale.startswith("es"):
+        return (
+            "Habla en espanol natural con tono premium, calmo y humano. "
+            "Mantiene ritmo suave, diccion clara y entonacion cercana."
+        )
+    return VOICE_PROMPT
+
+
+def build_gemini_tts_prompt(text: str, locale_code: str = "pt-BR") -> str:
+    locale = normalize_locale_code(locale_code)
+    language_line = (
+        "Portuguese (Brazil)" if locale.startswith("pt")
+        else "US English" if locale.startswith("en")
+        else "Spanish"
+    )
     return f"""
 # AUDIO PROFILE: Aura
 ## "Assistente de ambiente premium"
@@ -216,7 +300,7 @@ O objetivo e soar natural, elegante e acolhedora, como um produto premium.
 ### DIRECTOR'S NOTES
 Style: natural, humano, claro, confiante e acolhedor.
 Pacing: ritmo medio, sem pressa, com boa articulacao e pausas suaves.
-Accent: portugues do Brasil, neutro e polido.
+Language: {language_line}
 
 #### TRANSCRIPT
 {text}
@@ -307,12 +391,46 @@ def default_knowledge_payload() -> dict[str, Any]:
                 "tags": [
                     "valor",
                     "preco",
-                    "preço",
+                    "preco premium",
                     "custo",
                 ],
                 "content": (
                     f"O material atual do projeto usa como referencia {AURAMIND_REFERENCE_PRICE}, "
                     f"{AURAMIND_REFERENCE_INSTALLMENT}."
+                ),
+            },
+            {
+                "id": "product_overview_en",
+                "title": "AuraMind Product Overview",
+                "tags": [
+                    "auramind",
+                    "product",
+                    "overview",
+                    "focus",
+                    "voice",
+                    "routine",
+                ],
+                "content": (
+                    "AuraMind is an intelligent assistant designed to connect voice, environment and routine. "
+                    "Its core value is reducing friction, screen overload and context switching, while helping with focus, "
+                    "organization and productivity through natural interaction."
+                ),
+            },
+            {
+                "id": "product_overview_es",
+                "title": "Resumen del producto AuraMind",
+                "tags": [
+                    "auramind",
+                    "producto",
+                    "resumen",
+                    "enfoque",
+                    "voz",
+                    "rutina",
+                ],
+                "content": (
+                    "AuraMind es un asistente inteligente pensado para conectar voz, entorno y rutina. "
+                    "Su valor principal es reducir friccion, sobrecarga de pantallas y cambios constantes de contexto, "
+                    "ayudando con enfoque, organizacion y productividad con interaccion natural."
                 ),
             },
         ]
@@ -325,8 +443,8 @@ def default_connector_payload() -> dict[str, Any]:
             {
                 "id": "wikipedia_summary_pt",
                 "name": "Wikipedia Summary PT",
-                "description": "Exemplo de conector para buscar resumos enciclopedicos em portugues.",
-                "enabled": False,
+                "description": "Busca resumos enciclopedicos em portugues.",
+                "enabled": True,
                 "method": "GET",
                 "url": "https://pt.wikipedia.org/api/rest_v1/page/summary/{query}",
                 "headers": {
@@ -335,7 +453,35 @@ def default_connector_payload() -> dict[str, Any]:
                 "query_template": "{query}",
                 "extract_path": "extract",
                 "timeout_seconds": 15,
-            }
+            },
+            {
+                "id": "wikipedia_summary_en",
+                "name": "Wikipedia Summary EN",
+                "description": "Fetches encyclopedia summaries in English.",
+                "enabled": True,
+                "method": "GET",
+                "url": "https://en.wikipedia.org/api/rest_v1/page/summary/{query}",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "query_template": "{query}",
+                "extract_path": "extract",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "wikipedia_summary_es",
+                "name": "Wikipedia Summary ES",
+                "description": "Busca resumenes enciclopedicos en espanol.",
+                "enabled": True,
+                "method": "GET",
+                "url": "https://es.wikipedia.org/api/rest_v1/page/summary/{query}",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "query_template": "{query}",
+                "extract_path": "extract",
+                "timeout_seconds": 15,
+            },
         ]
     }
 
@@ -586,13 +732,138 @@ def connector_training_summary() -> dict[str, Any]:
     }
 
 
+def extract_connector_query(message: str) -> str:
+    cleaned = clean_text(message)
+    if not cleaned:
+        return ""
+
+    patterns = [
+        r"(?:sobre|about|acerca de|de|on)\s+(.+)$",
+        r"(?:pesquise|busque|procure|search|lookup|investiga|buscar)\s+(.+)$",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, cleaned, flags=re.IGNORECASE)
+        if match:
+            candidate = clean_text(match.group(1))
+            if candidate:
+                return candidate.strip(" ?.!")
+
+    fallback = re.sub(
+        r"\b(pesquise|busque|procure|search|lookup|wikipedia|internet|web|noticias|news)\b",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    return clean_text(fallback).strip(" ?.!")
+
+
+def should_use_internet_lookup(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    intent_terms = (
+        "wikipedia",
+        "internet",
+        "web",
+        "pesquise",
+        "busque",
+        "procure",
+        "search",
+        "lookup",
+        "investiga",
+        "noticias",
+        "news",
+    )
+    return text_has_any(normalized, intent_terms)
+
+
+def stringify_connector_result(result: Any) -> str:
+    if isinstance(result, str):
+        return clean_text(result)
+    if isinstance(result, (int, float, bool)):
+        return str(result)
+    if isinstance(result, dict):
+        important_keys = ("extract", "summary", "description", "title", "snippet")
+        chunks: list[str] = []
+        for key in important_keys:
+            value = result.get(key)
+            if value not in (None, ""):
+                chunks.append(f"{key}: {clean_text(value)}")
+        if chunks:
+            return " | ".join(chunks)
+    try:
+        return clean_text(json.dumps(result, ensure_ascii=False))
+    except Exception:
+        return clean_text(str(result))
+
+
+def select_connector_for_locale(locale_code: str, connectors: list[dict[str, Any]]) -> dict[str, Any] | None:
+    enabled = [item for item in connectors if item.get("enabled")]
+    if not enabled:
+        return None
+
+    locale = normalize_locale_code(locale_code)
+    preferred_ids = (
+        ["wikipedia_summary_en", "wikipedia_summary_global"]
+        if locale.startswith("en")
+        else ["wikipedia_summary_es", "wikipedia_summary_global"]
+        if locale.startswith("es")
+        else ["wikipedia_summary_pt", "wikipedia_summary_global"]
+    )
+
+    for connector_id in preferred_ids:
+        match = next((item for item in enabled if str(item.get("id", "")).strip() == connector_id), None)
+        if match:
+            return match
+    return enabled[0]
+
+
+def run_internet_lookup(message: str, locale_code: str) -> dict[str, Any] | None:
+    if not should_use_internet_lookup(message):
+        return None
+
+    query = extract_connector_query(message)
+    if not query:
+        return None
+
+    connectors = load_api_connectors()
+    selected = select_connector_for_locale(locale_code, connectors)
+    if not selected:
+        return None
+
+    connector_id = str(selected.get("id", "")).strip()
+    if not connector_id:
+        return None
+
+    try:
+        payload = invoke_registered_api_connector(connector_id=connector_id, query=query)
+        summary = stringify_connector_result(payload.get("result"))
+        if not summary:
+            return None
+        return {
+            "connector_id": connector_id,
+            "connector_name": clean_text(payload.get("name") or connector_id),
+            "query": query,
+            "summary": summary,
+        }
+    except Exception as error:
+        return {
+            "connector_id": connector_id,
+            "connector_name": clean_text(selected.get("name") or connector_id),
+            "query": query,
+            "error": clean_text(error),
+        }
+
+
 def extract_location_hint(message: str) -> str:
     normalized = clean_text(message)
     patterns = [
-        r"\bem ([A-Za-zÀ-ÿ0-9' \-]+)$",
-        r"\bem ([A-Za-zÀ-ÿ0-9' \-]+)\??$",
-        r"\bde ([A-Za-zÀ-ÿ0-9' \-]+)$",
-        r"\bpara ([A-Za-zÀ-ÿ0-9' \-]+)$",
+        r"\ben ([A-Za-z0-9' \-]+)$",
+        r"\bin ([A-Za-z0-9' \-]+)$",
+        r"\ben ([A-Za-z0-9' \-]+)\??$",
+        r"\bin ([A-Za-z0-9' \-]+)\??$",
+        r"\bem ([A-Za-z0-9' \-]+)$",
+        r"\bem ([A-Za-z0-9' \-]+)\??$",
+        r"\bde ([A-Za-z0-9' \-]+)$",
+        r"\bpara ([A-Za-z0-9' \-]+)$",
     ]
     for pattern in patterns:
         match = re.search(pattern, normalized, flags=re.IGNORECASE)
@@ -600,14 +871,15 @@ def extract_location_hint(message: str) -> str:
             return clean_text(match.group(1)).strip(" ?.!")
     return AURA_DEFAULT_LOCATION
 
-
-def geocode_location(location: str) -> dict[str, Any]:
+def geocode_location(location: str, locale_code: str = "pt-BR") -> dict[str, Any]:
+    locale = normalize_locale_code(locale_code)
+    geocode_language = "en" if locale.startswith("en") else "es" if locale.startswith("es") else "pt"
     response = requests.get(
         "https://geocoding-api.open-meteo.com/v1/search",
         params={
             "name": location,
             "count": 1,
-            "language": "pt",
+            "language": geocode_language,
             "format": "json",
         },
         timeout=15,
@@ -621,9 +893,8 @@ def geocode_location(location: str) -> dict[str, Any]:
         raise ValueError(f"Nao encontrei a localidade {location}.")
     return results[0]
 
-
-def weather_code_to_text(code: int) -> str:
-    mapping = {
+def weather_code_to_text(code: int, locale_code: str = "pt-BR") -> str:
+    mapping_pt = {
         0: "ceu limpo",
         1: "quase limpo",
         2: "parcialmente nublado",
@@ -646,12 +917,68 @@ def weather_code_to_text(code: int) -> str:
         96: "trovoadas com granizo fraco",
         99: "trovoadas com granizo forte",
     }
-    return mapping.get(int(code), "condicoes variaveis")
+    mapping_en = {
+        0: "clear sky",
+        1: "mostly clear",
+        2: "partly cloudy",
+        3: "overcast",
+        45: "fog",
+        48: "freezing fog",
+        51: "light drizzle",
+        53: "moderate drizzle",
+        55: "dense drizzle",
+        61: "light rain",
+        63: "moderate rain",
+        65: "heavy rain",
+        71: "light snow",
+        73: "moderate snow",
+        75: "heavy snow",
+        80: "light showers",
+        81: "moderate showers",
+        82: "strong showers",
+        95: "thunderstorm",
+        96: "thunderstorm with light hail",
+        99: "thunderstorm with heavy hail",
+    }
+    mapping_es = {
+        0: "cielo despejado",
+        1: "casi despejado",
+        2: "parcialmente nublado",
+        3: "nublado",
+        45: "niebla",
+        48: "niebla helada",
+        51: "llovizna leve",
+        53: "llovizna moderada",
+        55: "llovizna intensa",
+        61: "lluvia leve",
+        63: "lluvia moderada",
+        65: "lluvia fuerte",
+        71: "nieve leve",
+        73: "nieve moderada",
+        75: "nieve intensa",
+        80: "chubascos leves",
+        81: "chubascos moderados",
+        82: "chubascos fuertes",
+        95: "tormenta electrica",
+        96: "tormenta con granizo leve",
+        99: "tormenta con granizo fuerte",
+    }
 
+    locale = normalize_locale_code(locale_code)
+    mapping = mapping_en if locale.startswith("en") else mapping_es if locale.startswith("es") else mapping_pt
+    fallback = (
+        "variable conditions"
+        if locale.startswith("en")
+        else "condiciones variables"
+        if locale.startswith("es")
+        else "condicoes variaveis"
+    )
+    return mapping.get(int(code), fallback)
 
-def get_current_weather(location: str = "") -> dict[str, Any]:
+def get_current_weather(location: str = "", locale_code: str = "pt-BR") -> dict[str, Any]:
     location_name = clean_text(location or AURA_DEFAULT_LOCATION)
-    geo = geocode_location(location_name)
+    locale = normalize_locale_code(locale_code)
+    geo = geocode_location(location_name, locale_code=locale)
     response = requests.get(
         "https://api.open-meteo.com/v1/forecast",
         params={
@@ -670,11 +997,27 @@ def get_current_weather(location: str = "") -> dict[str, Any]:
     city_label = ", ".join(
         item for item in [geo.get("name"), geo.get("admin1"), geo.get("country")] if item
     )
-    summary = (
-        f"Agora em {city_label}, o tempo esta em {weather_code_to_text(current.get('weather_code', 0))}, "
-        f"com temperatura de {current.get('temperature_2m')}°C, sensacao de {current.get('apparent_temperature')}°C "
-        f"e vento em {current.get('wind_speed_10m')} km/h."
-    )
+    weather_label = weather_code_to_text(current.get("weather_code", 0), locale_code=locale)
+
+    if locale.startswith("en"):
+        summary = (
+            f"Right now in {city_label}, weather is {weather_label}, "
+            f"temperature {current.get('temperature_2m')}C, feels like {current.get('apparent_temperature')}C "
+            f"and wind at {current.get('wind_speed_10m')} km/h."
+        )
+    elif locale.startswith("es"):
+        summary = (
+            f"Ahora en {city_label}, el clima esta {weather_label}, "
+            f"temperatura de {current.get('temperature_2m')}C, sensacion de {current.get('apparent_temperature')}C "
+            f"y viento de {current.get('wind_speed_10m')} km/h."
+        )
+    else:
+        summary = (
+            f"Agora em {city_label}, o tempo esta em {weather_label}, "
+            f"com temperatura de {current.get('temperature_2m')}C, sensacao de {current.get('apparent_temperature')}C "
+            f"e vento em {current.get('wind_speed_10m')} km/h."
+        )
+
     return {
         "location": city_label,
         "summary": summary,
@@ -686,10 +1029,10 @@ def get_current_weather(location: str = "") -> dict[str, Any]:
         "source": "open-meteo",
     }
 
-
-def get_current_time_for_location(location: str = "") -> dict[str, Any]:
+def get_current_time_for_location(location: str = "", locale_code: str = "pt-BR") -> dict[str, Any]:
     location_name = clean_text(location or AURA_DEFAULT_LOCATION)
-    geo = geocode_location(location_name)
+    locale = normalize_locale_code(locale_code)
+    geo = geocode_location(location_name, locale_code=locale)
     timezone_name = str(geo.get("timezone", "") or "").strip()
     if not timezone_name:
         raise RuntimeError(f"Nao encontrei timezone para {location_name}.")
@@ -699,13 +1042,19 @@ def get_current_time_for_location(location: str = "") -> dict[str, Any]:
         item for item in [geo.get("name"), geo.get("admin1"), geo.get("country")] if item
     )
     formatted = current_time.strftime("%H:%M")
+    summary = (
+        f"Right now in {city_label} it is {formatted}."
+        if locale.startswith("en")
+        else f"Ahora en {city_label} son las {formatted}."
+        if locale.startswith("es")
+        else f"Agora em {city_label} sao {formatted}."
+    )
     return {
         "location": city_label,
         "timezone": timezone_name,
         "time_24h": formatted,
-        "summary": f"Agora em {city_label} sao {formatted}.",
+        "summary": summary,
     }
-
 
 def to_float(value: Any) -> float | None:
     try:
@@ -825,34 +1174,75 @@ def build_weather_from_client_context(client_context: dict[str, Any]) -> dict[st
     }
 
 
-def build_runtime_context(message: str, client_context: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_runtime_context(
+    message: str,
+    client_context: dict[str, Any] | None = None,
+    locale_code: str = "pt-BR",
+) -> dict[str, Any]:
     normalized = normalize_intent_text(message)
     normalized_client_context = normalize_client_context(client_context)
     context: dict[str, Any] = {
         "knowledge_matches": search_knowledge_entries(message),
         "weather": None,
         "time": None,
+        "internet_lookup": None,
     }
 
-    if text_has_any(normalized, ("clima", "tempo agora", "temperatura", "chuva", "frio", "calor")):
+    weather_terms = (
+        "clima",
+        "tempo agora",
+        "temperatura",
+        "chuva",
+        "frio",
+        "calor",
+        "weather",
+        "temperature",
+        "rain",
+        "forecast",
+        "clima hoy",
+        "temperatura",
+        "lluvia",
+    )
+    if text_has_any(normalized, weather_terms):
         weather_from_client = build_weather_from_client_context(normalized_client_context)
         if weather_from_client:
             context["weather"] = weather_from_client
         else:
             try:
-                context["weather"] = get_current_weather(extract_location_hint(message))
+                context["weather"] = get_current_weather(
+                    extract_location_hint(message),
+                    locale_code=locale_code,
+                )
             except Exception as error:
                 context["weather_error"] = str(error)
 
-    if text_has_any(normalized, ("que horas", "horario", "hora agora", "horas sao")):
+    time_terms = (
+        "que horas",
+        "horario",
+        "hora agora",
+        "horas sao",
+        "what time",
+        "current time",
+        "time now",
+        "que hora",
+        "hora actual",
+    )
+    if text_has_any(normalized, time_terms):
         time_from_client = build_time_from_client_context(normalized_client_context)
         if time_from_client:
             context["time"] = time_from_client
         else:
             try:
-                context["time"] = get_current_time_for_location(extract_location_hint(message))
+                context["time"] = get_current_time_for_location(
+                    extract_location_hint(message),
+                    locale_code=locale_code,
+                )
             except Exception as error:
                 context["time_error"] = str(error)
+
+    internet_lookup = run_internet_lookup(message, locale_code=locale_code)
+    if internet_lookup:
+        context["internet_lookup"] = internet_lookup
 
     return context
 
@@ -870,6 +1260,19 @@ def format_runtime_context_for_prompt(runtime_context: dict[str, Any]) -> str:
     current_time = runtime_context.get("time")
     if current_time:
         blocks.append(f"Dado externo de horario: {current_time['summary']}")
+
+    internet_lookup = runtime_context.get("internet_lookup")
+    if isinstance(internet_lookup, dict):
+        if internet_lookup.get("summary"):
+            blocks.append(
+                "Dado externo da internet: "
+                f"{internet_lookup.get('summary')} (fonte: {internet_lookup.get('connector_name', 'conector')})"
+            )
+        elif internet_lookup.get("error"):
+            blocks.append(
+                "Tentativa de consulta na internet sem sucesso: "
+                f"{internet_lookup.get('error')}"
+            )
 
     return "\n\n".join(blocks)
 
@@ -1210,13 +1613,13 @@ def build_gemini_contents(message: str, history: list[dict[str, str]]) -> list[t
     return contents
 
 
-def ask_gemini(message: str, history: list[dict[str, str]]) -> str:
+def ask_gemini(message: str, history: list[dict[str, str]], system_prompt: str = SYSTEM_PROMPT) -> str:
     client = get_gemini_client()
     contents = build_gemini_contents(message, history)
 
     try:
         config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
+            system_instruction=system_prompt,
             temperature=0.8,
             safety_settings=GEMINI_SAFETY_SETTINGS,
             response_mime_type="text/plain",
@@ -1238,7 +1641,7 @@ def ask_gemini(message: str, history: list[dict[str, str]]) -> str:
         model=GEMINI_MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
+            system_instruction=system_prompt,
             temperature=0.8,
             safety_settings=GEMINI_SAFETY_SETTINGS,
             response_mime_type="text/plain",
@@ -1292,7 +1695,11 @@ def should_fallback_to_llama(error: Exception) -> bool:
 
 def extract_user_name_hint(message: str) -> str:
     text = clean_text(message)
-    match = re.search(r"\bmeu nome\s+(?:e|eh|é)?\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'\-]{1,30})", text, flags=re.IGNORECASE)
+    match = re.search(
+        r"\bmeu nome\s+(?:e|eh|\u00e9)?\s*([A-Za-z\u00c0-\u00ff][A-Za-z\u00c0-\u00ff'\-]{1,30})",
+        text,
+        flags=re.IGNORECASE,
+    )
     if match:
         return match.group(1).strip()
     return ""
@@ -1301,18 +1708,18 @@ def extract_user_name_hint(message: str) -> str:
 def normalize_intent_text(text: str) -> str:
     lowered = clean_text(text).lower()
     replacements = {
-        "á": "a",
-        "à": "a",
-        "ã": "a",
-        "â": "a",
-        "é": "e",
-        "ê": "e",
-        "í": "i",
-        "ó": "o",
-        "ô": "o",
-        "õ": "o",
-        "ú": "u",
-        "ç": "c",
+        "\u00e1": "a",
+        "\u00e0": "a",
+        "\u00e3": "a",
+        "\u00e2": "a",
+        "\u00e9": "e",
+        "\u00ea": "e",
+        "\u00ed": "i",
+        "\u00f3": "o",
+        "\u00f4": "o",
+        "\u00f5": "o",
+        "\u00fa": "u",
+        "\u00e7": "c",
     }
     for source, target in replacements.items():
         lowered = lowered.replace(source, target)
@@ -1725,10 +2132,15 @@ def build_llama_messages(message: str, history: list[dict[str, str]], instructio
     return messages
 
 
-def ask_openai(message: str, history: list[dict[str, str]], payload: dict[str, Any]) -> str:
+def ask_openai(
+    message: str,
+    history: list[dict[str, str]],
+    payload: dict[str, Any],
+    system_prompt: str = SYSTEM_PROMPT,
+) -> str:
     client = get_openai_client()
     model = str(payload.get("model") or payload.get("openaiModel") or OPENAI_MODEL).strip()
-    instructions = str(payload.get("instructions") or SYSTEM_PROMPT).strip()
+    instructions = str(payload.get("instructions") or system_prompt).strip()
     request_input = normalize_openai_input(payload.get("input")) or build_openai_input(message, history)
     reasoning_effort = str(payload.get("reasoningEffort") or OPENAI_REASONING_EFFORT).strip().lower()
     max_output_tokens = int(payload.get("maxOutputTokens") or 350)
@@ -1752,10 +2164,15 @@ def ask_openai(message: str, history: list[dict[str, str]], payload: dict[str, A
     return response_text or "Desculpe, nao consegui gerar uma resposta agora."
 
 
-def ask_llama(message: str, history: list[dict[str, str]], payload: dict[str, Any]) -> str:
+def ask_llama(
+    message: str,
+    history: list[dict[str, str]],
+    payload: dict[str, Any],
+    system_prompt: str = SYSTEM_PROMPT,
+) -> str:
     client = get_llama_client()
     model = str(payload.get("model") or payload.get("llamaModel") or LLAMA_MODEL).strip()
-    instructions = str(payload.get("instructions") or SYSTEM_PROMPT).strip()
+    instructions = str(payload.get("instructions") or system_prompt).strip()
     max_output_tokens = int(payload.get("maxOutputTokens") or LLAMA_MAX_OUTPUT_TOKENS)
     temperature = float(payload.get("temperature") or LLAMA_TEMPERATURE)
 
@@ -1969,7 +2386,10 @@ def extract_transkriptor_status(payload: Any) -> str:
     return str(status or "").strip().lower()
 
 
-def transcribe_with_transkriptor(uploaded_file: Any) -> str:
+def transcribe_with_transkriptor(
+    uploaded_file: Any,
+    transkriptor_language: str = TRANSKRIPTOR_LANGUAGE,
+) -> str:
     headers = get_transkriptor_headers()
     original_name = str(getattr(uploaded_file, "filename", "") or "auramind-capture.wav").strip()
     audio_bytes = uploaded_file.read()
@@ -2004,7 +2424,7 @@ def transcribe_with_transkriptor(uploaded_file: Any) -> str:
 
     initiate_payload: dict[str, Any] = {
         "url": public_url,
-        "language": TRANSKRIPTOR_LANGUAGE,
+        "language": clean_text(transkriptor_language) or TRANSKRIPTOR_LANGUAGE,
         "service": TRANSKRIPTOR_SERVICE,
     }
     if TRANSKRIPTOR_TRIGGERING_WORD:
@@ -2075,7 +2495,7 @@ def transcribe_with_transkriptor(uploaded_file: Any) -> str:
     raise RuntimeError(f"Timeout aguardando a transcricao do Transkriptor.{status_text}{detail_text}")
 
 
-def transcribe_with_speechrecognition(uploaded_file: Any) -> str:
+def transcribe_with_speechrecognition(uploaded_file: Any, speech_language: str = "pt-BR") -> str:
     if sr is None:
         raise ValueError("SpeechRecognition nao instalado no backend.")
 
@@ -2099,7 +2519,9 @@ def transcribe_with_speechrecognition(uploaded_file: Any) -> str:
             audio_data = recognizer.record(source)
 
         try:
-            return str(recognizer.recognize_google(audio_data, language="pt-BR") or "").strip()
+            return str(
+                recognizer.recognize_google(audio_data, language=clean_text(speech_language) or "pt-BR") or ""
+            ).strip()
         except sr.UnknownValueError:
             return ""
         except sr.RequestError as error:
@@ -2109,7 +2531,7 @@ def transcribe_with_speechrecognition(uploaded_file: Any) -> str:
             os.remove(temp_path)
 
 
-def transcribe_with_whisper_local(uploaded_file: Any) -> str:
+def transcribe_with_whisper_local(uploaded_file: Any, whisper_language: str = WHISPER_LANGUAGE) -> str:
     if whisper_local is None:
         raise ValueError("openai-whisper nao instalado no backend.")
     if not ffmpeg_available():
@@ -2138,8 +2560,9 @@ def transcribe_with_whisper_local(uploaded_file: Any) -> str:
             "fp16": whisper_fp16_enabled(device),
             "initial_prompt": WHISPER_INITIAL_PROMPT,
         }
-        if WHISPER_LANGUAGE and task == "transcribe":
-            transcribe_kwargs["language"] = WHISPER_LANGUAGE
+        resolved_whisper_language = clean_text(whisper_language) or WHISPER_LANGUAGE
+        if resolved_whisper_language and task == "transcribe":
+            transcribe_kwargs["language"] = resolved_whisper_language
 
         result = model.transcribe(temp_path, **transcribe_kwargs)
         transcript = str((result or {}).get("text", "") or "").strip()
@@ -2181,7 +2604,7 @@ def transcribe_with_gemini(uploaded_file: Any) -> str:
     return transcript_text
 
 
-def transcribe_with_openai(uploaded_file: Any) -> str:
+def transcribe_with_openai(uploaded_file: Any, openai_language: str = "pt") -> str:
     client = get_openai_client()
     original_name = str(getattr(uploaded_file, "filename", "") or "capture.webm").strip()
     _, extension = os.path.splitext(original_name)
@@ -2197,7 +2620,7 @@ def transcribe_with_openai(uploaded_file: Any) -> str:
             transcript = client.audio.transcriptions.create(
                 model=OPENAI_STT_MODEL,
                 file=audio_file,
-                language="pt",
+                language=clean_text(openai_language) or "pt",
                 prompt="AuraMind, Aura, Eco Mind, Lucas, foco, produtividade, luz semantica.",
                 response_format="text",
             )
@@ -2211,8 +2634,17 @@ def transcribe_with_openai(uploaded_file: Any) -> str:
             os.remove(temp_path)
 
 
-def transcribe_with_fallbacks(provider: str, uploaded_file: Any) -> tuple[str, str]:
+def transcribe_with_fallbacks(
+    provider: str,
+    uploaded_file: Any,
+    locale_code: str = "pt-BR",
+) -> tuple[str, str]:
     normalized_provider = str(provider or "").strip().lower()
+    transcription_languages = resolve_transcription_language_map(locale_code)
+    speech_language = transcription_languages["speech_recognition"]
+    whisper_language = transcription_languages["whisper"]
+    openai_language = transcription_languages["openai"]
+    transkriptor_language = transcription_languages["transkriptor"]
 
     if normalized_provider == "whisper_local":
         if not whisper_local_enabled():
@@ -2220,31 +2652,91 @@ def transcribe_with_fallbacks(provider: str, uploaded_file: Any) -> tuple[str, s
         if not ffmpeg_available():
             raise ValueError("FFMPEG nao encontrado no ambiente para transcricao local com Whisper.")
         attempt_order = [
-            ("whisper_local", transcribe_with_whisper_local),
+            (
+                "whisper_local",
+                lambda uploaded: transcribe_with_whisper_local(
+                    uploaded,
+                    whisper_language=whisper_language,
+                ),
+            ),
         ]
     elif normalized_provider == "openai":
         attempt_order = [
-            ("openai", transcribe_with_openai),
-            ("whisper_local", transcribe_with_whisper_local),
-            ("speechrecognition", transcribe_with_speechrecognition),
-            ("transkriptor", transcribe_with_transkriptor),
+            ("openai", lambda uploaded: transcribe_with_openai(uploaded, openai_language=openai_language)),
+            (
+                "whisper_local",
+                lambda uploaded: transcribe_with_whisper_local(
+                    uploaded,
+                    whisper_language=whisper_language,
+                ),
+            ),
+            (
+                "speechrecognition",
+                lambda uploaded: transcribe_with_speechrecognition(
+                    uploaded,
+                    speech_language=speech_language,
+                ),
+            ),
+            (
+                "transkriptor",
+                lambda uploaded: transcribe_with_transkriptor(
+                    uploaded,
+                    transkriptor_language=transkriptor_language,
+                ),
+            ),
             ("gemini", transcribe_with_gemini),
         ]
     elif normalized_provider == "gemini":
         attempt_order = [
             ("gemini", transcribe_with_gemini),
-            ("whisper_local", transcribe_with_whisper_local),
-            ("speechrecognition", transcribe_with_speechrecognition),
-            ("transkriptor", transcribe_with_transkriptor),
-            ("openai", transcribe_with_openai),
+            (
+                "whisper_local",
+                lambda uploaded: transcribe_with_whisper_local(
+                    uploaded,
+                    whisper_language=whisper_language,
+                ),
+            ),
+            (
+                "speechrecognition",
+                lambda uploaded: transcribe_with_speechrecognition(
+                    uploaded,
+                    speech_language=speech_language,
+                ),
+            ),
+            (
+                "transkriptor",
+                lambda uploaded: transcribe_with_transkriptor(
+                    uploaded,
+                    transkriptor_language=transkriptor_language,
+                ),
+            ),
+            ("openai", lambda uploaded: transcribe_with_openai(uploaded, openai_language=openai_language)),
         ]
     else:
         # No modo automatico, prioriza transcricao local/alternativa para reduzir impacto de cota do Gemini.
         attempt_order = [
-            ("whisper_local", transcribe_with_whisper_local),
-            ("speechrecognition", transcribe_with_speechrecognition),
-            ("transkriptor", transcribe_with_transkriptor),
-            ("openai", transcribe_with_openai),
+            (
+                "whisper_local",
+                lambda uploaded: transcribe_with_whisper_local(
+                    uploaded,
+                    whisper_language=whisper_language,
+                ),
+            ),
+            (
+                "speechrecognition",
+                lambda uploaded: transcribe_with_speechrecognition(
+                    uploaded,
+                    speech_language=speech_language,
+                ),
+            ),
+            (
+                "transkriptor",
+                lambda uploaded: transcribe_with_transkriptor(
+                    uploaded,
+                    transkriptor_language=transkriptor_language,
+                ),
+            ),
+            ("openai", lambda uploaded: transcribe_with_openai(uploaded, openai_language=openai_language)),
             ("gemini", transcribe_with_gemini),
         ]
 
@@ -2319,10 +2811,19 @@ def edge_tts_enabled() -> bool:
     return edge_tts is not None
 
 
-async def _synthesize_with_edge_tts_async(text: str) -> bytes:
+def resolve_edge_tts_voice(locale_code: str) -> str:
+    locale = normalize_locale_code(locale_code)
+    if locale.startswith("en"):
+        return os.getenv("EDGE_TTS_VOICE_EN", "en-US-AriaNeural").strip()
+    if locale.startswith("es"):
+        return os.getenv("EDGE_TTS_VOICE_ES", "es-ES-ElviraNeural").strip()
+    return EDGE_TTS_VOICE
+
+
+async def _synthesize_with_edge_tts_async(text: str, voice_name: str) -> bytes:
     communicate = edge_tts.Communicate(
         text=text,
-        voice=EDGE_TTS_VOICE,
+        voice=voice_name,
         rate=EDGE_TTS_RATE,
         pitch=EDGE_TTS_PITCH,
         volume=EDGE_TTS_VOLUME,
@@ -2334,19 +2835,24 @@ async def _synthesize_with_edge_tts_async(text: str) -> bytes:
     return b"".join(audio_chunks)
 
 
-def synthesize_with_edge_tts(text: str) -> bytes:
+def synthesize_with_edge_tts(text: str, locale_code: str = "pt-BR") -> bytes:
     if edge_tts is None:
         raise ValueError("edge-tts nao instalado no backend.")
 
-    audio_bytes = asyncio.run(_synthesize_with_edge_tts_async(text))
+    audio_bytes = asyncio.run(
+        _synthesize_with_edge_tts_async(
+            text,
+            voice_name=resolve_edge_tts_voice(locale_code),
+        )
+    )
     if not audio_bytes:
         raise RuntimeError("edge-tts nao retornou audio.")
     return audio_bytes
 
 
-def synthesize_with_gemini(text: str) -> bytes:
+def synthesize_with_gemini(text: str, locale_code: str = "pt-BR") -> bytes:
     client = get_gemini_client()
-    prompt = build_gemini_tts_prompt(text)
+    prompt = build_gemini_tts_prompt(text, locale_code=locale_code)
     response = client.models.generate_content(
         model=GEMINI_TTS_MODEL,
         contents=prompt,
@@ -2367,19 +2873,19 @@ def synthesize_with_gemini(text: str) -> bytes:
     return wrap_pcm_as_wav(pcm_audio)
 
 
-def synthesize_with_openai(text: str) -> bytes:
+def synthesize_with_openai(text: str, locale_code: str = "pt-BR") -> bytes:
     client = get_openai_client()
     response = client.audio.speech.create(
         model=OPENAI_TTS_MODEL,
         voice=OPENAI_TTS_VOICE,
         input=text,
-        instructions=VOICE_PROMPT,
+        instructions=build_voice_prompt_for_locale(locale_code),
         response_format="mp3",
     )
     return response.read()
 
 
-def synthesize_with_elevenlabs(text: str) -> bytes:
+def synthesize_with_elevenlabs(text: str, locale_code: str = "pt-BR") -> bytes:
     elevenlabs_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
     if not elevenlabs_key:
         raise ValueError("Falta ELEVENLABS_API_KEY no ambiente.")
@@ -2415,31 +2921,53 @@ def generate_response(
     payload: dict[str, Any],
     client_context: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
-    runtime_context = build_runtime_context(message, client_context=client_context)
+    response_locale = resolve_response_locale(client_context, payload.get("locale"))
+    effective_system_prompt = build_effective_system_prompt(response_locale)
+    runtime_context = build_runtime_context(
+        message,
+        client_context=client_context,
+        locale_code=response_locale,
+    )
     effective_message = build_augmented_message(message, runtime_context)
 
     if provider == "llama":
-        return ask_llama(effective_message, history, payload), "llama"
+        return ask_llama(effective_message, history, payload, system_prompt=effective_system_prompt), "llama"
 
     if provider == "openai":
-        return ask_openai(effective_message, history, payload), "openai"
+        return ask_openai(effective_message, history, payload, system_prompt=effective_system_prompt), "openai"
 
     try:
-        return ask_gemini(effective_message, history), "gemini"
+        return ask_gemini(effective_message, history, system_prompt=effective_system_prompt), "gemini"
     except Exception as gemini_error:
         print(f"Falha no provider Gemini: {gemini_error}")
 
         if should_fallback_to_llama(gemini_error) and llama_enabled():
             try:
                 print("Tentando fallback de chat com Llama.")
-                return ask_llama(effective_message, history, payload), "llama_fallback"
+                return (
+                    ask_llama(
+                        effective_message,
+                        history,
+                        payload,
+                        system_prompt=effective_system_prompt,
+                    ),
+                    "llama_fallback",
+                )
             except Exception as llama_error:
                 print(f"Falha no fallback Llama: {llama_error}")
 
         if openai_enabled():
             try:
                 print("Tentando fallback de chat com OpenAI.")
-                return ask_openai(effective_message, history, payload), "openai_fallback"
+                return (
+                    ask_openai(
+                        effective_message,
+                        history,
+                        payload,
+                        system_prompt=effective_system_prompt,
+                    ),
+                    "openai_fallback",
+                )
             except Exception as openai_error:
                 print(f"Falha no fallback OpenAI: {openai_error}")
 
@@ -2448,7 +2976,18 @@ def generate_response(
                 print("Usando fallback local da Aura por cota do Gemini.")
             else:
                 print("Usando fallback local da Aura por indisponibilidade do provider.")
-            return build_local_aura_fallback_response(message, history, runtime_context), "local_fallback"
+            fallback_text = build_local_aura_fallback_response(message, history, runtime_context)
+            if response_locale.startswith("en"):
+                fallback_text = (
+                    "I am temporarily in resilience mode. "
+                    "I can still help with focus, organization and product guidance while the main AI recovers."
+                )
+            elif response_locale.startswith("es"):
+                fallback_text = (
+                    "Estoy temporalmente en modo de resiliencia. "
+                    "Aun puedo ayudarte con enfoque, organizacion y orientacion del producto mientras la IA principal se recupera."
+                )
+            return fallback_text, "local_fallback"
 
         raise gemini_error
 
@@ -2732,6 +3271,7 @@ def chat_info() -> Response:
             "method": "POST",
             "content_type": "application/json",
             "required_fields": ["message"],
+            "optional_fields": ["locale", "client_context"],
         }
     )
 
@@ -2742,6 +3282,7 @@ def transcribe():
     try:
         audio_file = request.files.get("audio")
         provider = str(request.form.get("provider", DEFAULT_PROVIDER)).strip().lower()
+        locale_code = normalize_locale_code(request.form.get("locale", "pt-BR"))
 
         if audio_file is None or not getattr(audio_file, "filename", ""):
             return jsonify({"success": False, "error": "Arquivo de audio e obrigatorio."}), 400
@@ -2752,7 +3293,11 @@ def transcribe():
                 400,
             )
 
-        provider_used, transcript_text = transcribe_with_fallbacks(provider, audio_file)
+        provider_used, transcript_text = transcribe_with_fallbacks(
+            provider,
+            audio_file,
+            locale_code=locale_code,
+        )
         if not transcript_text:
             return jsonify({"success": False, "error": "Nao consegui transcrever o audio."}), 422
 
@@ -2787,6 +3332,7 @@ def transcribe_info() -> Response:
             "method": "POST",
             "content_type": "multipart/form-data",
             "required_fields": ["audio"],
+            "optional_fields": ["locale"],
             "providers_supported": ["auto", "gemini", "openai", "whisper_local"],
         }
     )
@@ -2799,6 +3345,7 @@ def tts():
         payload = request.get_json(silent=True) or {}
         text = clean_text(payload.get("text"))
         provider = str(payload.get("provider", DEFAULT_PROVIDER)).strip().lower()
+        locale_code = normalize_locale_code(payload.get("locale", "pt-BR"))
 
         if not text:
             return jsonify({"success": False, "error": "Texto e obrigatorio"}), 400
@@ -2812,41 +3359,41 @@ def tts():
         content_type = "audio/mpeg"
         if provider == "gemini":
             try:
-                audio_content = synthesize_with_gemini(text)
+                audio_content = synthesize_with_gemini(text, locale_code=locale_code)
                 content_type = "audio/wav"
                 print("TTS gerado com Gemini Audio")
             except Exception as gemini_error:
                 print(f"Falha no Gemini TTS, tentando Edge TTS: {gemini_error}")
                 try:
-                    audio_content = synthesize_with_edge_tts(text)
+                    audio_content = synthesize_with_edge_tts(text, locale_code=locale_code)
                     print("TTS gerado com Edge TTS")
                 except Exception as edge_error:
                     print(f"Falha no Edge TTS, tentando OpenAI: {edge_error}")
                     try:
-                        audio_content = synthesize_with_openai(text)
+                        audio_content = synthesize_with_openai(text, locale_code=locale_code)
                         print("TTS gerado com OpenAI Audio")
                     except Exception as openai_error:
                         print(f"Falha no OpenAI TTS, tentando ElevenLabs: {openai_error}")
-                        audio_content = synthesize_with_elevenlabs(text)
+                        audio_content = synthesize_with_elevenlabs(text, locale_code=locale_code)
                         print("TTS gerado com ElevenLabs")
         else:
             try:
-                audio_content = synthesize_with_openai(text)
+                audio_content = synthesize_with_openai(text, locale_code=locale_code)
                 print("TTS gerado com OpenAI Audio")
             except Exception as openai_error:
                 print(f"Falha no OpenAI TTS, tentando Edge TTS: {openai_error}")
                 try:
-                    audio_content = synthesize_with_edge_tts(text)
+                    audio_content = synthesize_with_edge_tts(text, locale_code=locale_code)
                     print("TTS gerado com Edge TTS")
                 except Exception as edge_error:
                     print(f"Falha no Edge TTS, tentando Gemini: {edge_error}")
                     try:
-                        audio_content = synthesize_with_gemini(text)
+                        audio_content = synthesize_with_gemini(text, locale_code=locale_code)
                         content_type = "audio/wav"
                         print("TTS gerado com Gemini Audio")
                     except Exception as gemini_error:
                         print(f"Falha no Gemini TTS, tentando ElevenLabs: {gemini_error}")
-                        audio_content = synthesize_with_elevenlabs(text)
+                        audio_content = synthesize_with_elevenlabs(text, locale_code=locale_code)
                         print("TTS gerado com ElevenLabs")
 
         response = Response(audio_content, mimetype=content_type)
@@ -2872,6 +3419,7 @@ def tts_info() -> Response:
             "method": "POST",
             "content_type": "application/json",
             "required_fields": ["text"],
+            "optional_fields": ["locale"],
         }
     )
 
@@ -2884,3 +3432,4 @@ if __name__ == "__main__":
     else:
         print("waitress nao encontrado. Instale waitress para remover o warning do servidor Flask.")
         app.run(host="0.0.0.0", port=PORT, debug=False)
+

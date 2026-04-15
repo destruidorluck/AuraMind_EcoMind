@@ -1,4 +1,4 @@
-export type AuraRole = "user" | "assistant";
+﻿export type AuraRole = "user" | "assistant";
 export type AuraProvider = "gemini" | "llama";
 
 export type AuraMessage = {
@@ -11,6 +11,7 @@ type AuraChatRequest = {
   history: AuraMessage[];
   provider?: AuraProvider;
   clientContext?: AuraClientContext | null;
+  locale?: string;
 };
 
 type AuraChatResponse = {
@@ -158,8 +159,8 @@ const WEATHER_INTENT_TERMS = ["clima", "tempo", "temperatura", "chuva", "frio", 
 const isWeatherIntent = (normalizedMessage: string) =>
   WEATHER_INTENT_TERMS.some((term) => normalizedMessage.includes(term));
 
-const weatherCodeToText = (code: number) => {
-  const mapping: Record<number, string> = {
+const weatherCodeToText = (code: number, locale = "pt-BR") => {
+  const mappingPt: Record<number, string> = {
     0: "ceu limpo",
     1: "quase limpo",
     2: "parcialmente nublado",
@@ -182,7 +183,56 @@ const weatherCodeToText = (code: number) => {
     96: "trovoadas com granizo fraco",
     99: "trovoadas com granizo forte",
   };
-  return mapping[code] || "condicoes variaveis";
+  const mappingEn: Record<number, string> = {
+    0: "clear sky",
+    1: "mostly clear",
+    2: "partly cloudy",
+    3: "overcast",
+    45: "fog",
+    48: "freezing fog",
+    51: "light drizzle",
+    53: "moderate drizzle",
+    55: "dense drizzle",
+    61: "light rain",
+    63: "moderate rain",
+    65: "heavy rain",
+    71: "light snow",
+    73: "moderate snow",
+    75: "heavy snow",
+    80: "light showers",
+    81: "moderate showers",
+    82: "strong showers",
+    95: "thunderstorm",
+    96: "thunderstorm with light hail",
+    99: "thunderstorm with heavy hail",
+  };
+  const mappingEs: Record<number, string> = {
+    0: "cielo despejado",
+    1: "casi despejado",
+    2: "parcialmente nublado",
+    3: "nublado",
+    45: "niebla",
+    48: "niebla helada",
+    51: "llovizna leve",
+    53: "llovizna moderada",
+    55: "llovizna intensa",
+    61: "lluvia leve",
+    63: "lluvia moderada",
+    65: "lluvia fuerte",
+    71: "nieve leve",
+    73: "nieve moderada",
+    75: "nieve intensa",
+    80: "chubascos leves",
+    81: "chubascos moderados",
+    82: "chubascos fuertes",
+    95: "tormenta electrica",
+    96: "tormenta con granizo leve",
+    99: "tormenta con granizo fuerte",
+  };
+  const normalizedLocale = String(locale || "").toLowerCase();
+  if (normalizedLocale.startsWith("en")) return mappingEn[code] || "variable conditions";
+  if (normalizedLocale.startsWith("es")) return mappingEs[code] || "condiciones variables";
+  return mappingPt[code] || "condicoes variaveis";
 };
 
 const toFiniteNumber = (value: unknown) => {
@@ -198,6 +248,11 @@ const getBrowserLocale = () => {
   } catch {
     return "pt-BR";
   }
+};
+
+const normalizeLocale = (value: unknown) => {
+  const normalized = String(value || "").trim();
+  return normalized || getBrowserLocale();
 };
 
 const getBrowserTimezone = () => {
@@ -256,6 +311,7 @@ let cachedClientWeather: { expiresAt: number; data: AuraClientWeatherContext } |
 const fetchBrowserWeatherForCoordinates = async (
   latitude: number,
   longitude: number,
+  locale: string,
 ): Promise<AuraClientWeatherContext | null> => {
   try {
     const endpoint = new URL("https://api.open-meteo.com/v1/forecast");
@@ -293,12 +349,25 @@ const fetchBrowserWeatherForCoordinates = async (
     const temperature = toFiniteNumber(current.temperature_2m);
     const apparentTemperature = toFiniteNumber(current.apparent_temperature);
     const windSpeed = toFiniteNumber(current.wind_speed_10m);
-    const condition = weatherCode == null ? "condicoes variaveis" : weatherCodeToText(weatherCode);
-    const summary = `Agora na sua localizacao aproximada, o tempo esta em ${condition}, com temperatura de ${formatOneDecimal(
-      temperature,
-    )}°C, sensacao de ${formatOneDecimal(apparentTemperature)}°C e vento em ${formatOneDecimal(
-      windSpeed,
-    )} km/h.`;
+    const condition = weatherCode == null ? weatherCodeToText(3, locale) : weatherCodeToText(weatherCode, locale);
+    const normalizedLocale = String(locale || "").toLowerCase();
+    const summary = normalizedLocale.startsWith("en")
+      ? `Right now near your location, weather is ${condition}, temperature ${formatOneDecimal(
+        temperature,
+      )}C, feels like ${formatOneDecimal(apparentTemperature)}C and wind at ${formatOneDecimal(
+        windSpeed,
+      )} km/h.`
+      : normalizedLocale.startsWith("es")
+        ? `Ahora cerca de tu ubicacion, el clima esta ${condition}, temperatura de ${formatOneDecimal(
+          temperature,
+        )}C, sensacion de ${formatOneDecimal(apparentTemperature)}C y viento en ${formatOneDecimal(
+          windSpeed,
+        )} km/h.`
+        : `Agora na sua localizacao aproximada, o tempo esta em ${condition}, com temperatura de ${formatOneDecimal(
+          temperature,
+        )}C, sensacao de ${formatOneDecimal(apparentTemperature)}C e vento em ${formatOneDecimal(
+          windSpeed,
+        )} km/h.`;
 
     return {
       source: "browser_open_meteo",
@@ -318,7 +387,7 @@ const fetchBrowserWeatherForCoordinates = async (
   }
 };
 
-const collectBrowserWeatherContext = async (): Promise<AuraClientWeatherContext | null> => {
+const collectBrowserWeatherContext = async (locale: string): Promise<AuraClientWeatherContext | null> => {
   const now = Date.now();
   if (cachedClientWeather && cachedClientWeather.expiresAt > now) {
     return cachedClientWeather.data;
@@ -330,7 +399,11 @@ const collectBrowserWeatherContext = async (): Promise<AuraClientWeatherContext 
   const coordinates = await requestBrowserCoordinates();
   if (!coordinates) return null;
 
-  const weather = await fetchBrowserWeatherForCoordinates(coordinates.latitude, coordinates.longitude);
+  const weather = await fetchBrowserWeatherForCoordinates(
+    coordinates.latitude,
+    coordinates.longitude,
+    locale,
+  );
   if (!weather) return null;
 
   cachedClientWeather = {
@@ -340,9 +413,9 @@ const collectBrowserWeatherContext = async (): Promise<AuraClientWeatherContext 
   return weather;
 };
 
-const buildClientContext = async (message: string): Promise<AuraClientContext> => {
+const buildClientContext = async (message: string, preferredLocale?: string): Promise<AuraClientContext> => {
   const normalizedMessage = normalizeIntentText(message);
-  const locale = getBrowserLocale();
+  const locale = normalizeLocale(preferredLocale);
   const timezone = getBrowserTimezone();
   const now = new Date();
   const context: AuraClientContext = {
@@ -355,7 +428,7 @@ const buildClientContext = async (message: string): Promise<AuraClientContext> =
   };
 
   if (isWeatherIntent(normalizedMessage)) {
-    const weatherContext = await collectBrowserWeatherContext();
+    const weatherContext = await collectBrowserWeatherContext(locale);
     if (weatherContext) {
       context.weather = weatherContext;
     }
@@ -589,8 +662,10 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
     message,
     provider,
     history: normalizeHistory(request.history || []),
+    locale: normalizeLocale(request.locale),
   };
-  const clientContext = request.clientContext || (await buildClientContext(message));
+  const locale = normalizeLocale(request.locale);
+  const clientContext = request.clientContext || (await buildClientContext(message, locale));
   if (clientContext) {
     payload.client_context = clientContext;
   }
@@ -637,7 +712,10 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
   throw new Error(buildBackendErrorMessage("Nao foi possivel conectar agora.", errors));
 }
 
-export async function transcribeAuraAudio(audioBlob: Blob): Promise<AuraTranscribeResult> {
+export async function transcribeAuraAudio(
+  audioBlob: Blob,
+  options?: { locale?: string },
+): Promise<AuraTranscribeResult> {
   if (!audioBlob || audioBlob.size <= 0) {
     throw new Error("Audio vazio para transcricao.");
   }
@@ -646,6 +724,7 @@ export async function transcribeAuraAudio(audioBlob: Blob): Promise<AuraTranscri
   const errors: string[] = [];
   const extension = resolveAudioExtension(audioBlob.type);
   const fileName = `auramind-capture-${Date.now()}.${extension}`;
+  const locale = normalizeLocale(options?.locale);
 
   for (const baseUrl of candidates) {
     const endpoint = buildEndpointUrl(baseUrl, "/api/transcribe");
@@ -653,6 +732,7 @@ export async function transcribeAuraAudio(audioBlob: Blob): Promise<AuraTranscri
       const formData = new FormData();
       formData.append("audio", audioBlob, fileName);
       formData.append("provider", requestedProvider);
+      formData.append("locale", locale);
 
       try {
         const response = await fetchWithTimeout(
@@ -710,7 +790,10 @@ export async function transcribeAuraAudio(audioBlob: Blob): Promise<AuraTranscri
   );
 }
 
-export async function synthesizeAuraSpeech(text: string): Promise<AuraTtsResult> {
+export async function synthesizeAuraSpeech(
+  text: string,
+  options?: { locale?: string },
+): Promise<AuraTtsResult> {
   const normalizedText = String(text || "").trim();
   if (!normalizedText) {
     throw new Error("Texto vazio para sintese de voz.");
@@ -718,6 +801,7 @@ export async function synthesizeAuraSpeech(text: string): Promise<AuraTtsResult>
 
   const candidates = buildApiCandidates();
   const errors: string[] = [];
+  const locale = normalizeLocale(options?.locale);
 
   for (const baseUrl of candidates) {
     const endpoint = buildEndpointUrl(baseUrl, "/api/tts");
@@ -733,6 +817,7 @@ export async function synthesizeAuraSpeech(text: string): Promise<AuraTtsResult>
           body: JSON.stringify({
             text: normalizedText,
             provider: "gemini",
+            locale,
           }),
         },
         REQUEST_TIMEOUT_MS,
@@ -765,3 +850,4 @@ export async function synthesizeAuraSpeech(text: string): Promise<AuraTtsResult>
 
   throw new Error(buildBackendErrorMessage("Nao foi possivel gerar a resposta em voz agora.", errors));
 }
+

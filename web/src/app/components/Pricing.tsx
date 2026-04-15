@@ -1,132 +1,275 @@
+import { Check, CreditCard, DollarSign, TrendingUp, X } from "lucide-react";
 import { Link } from "react-router";
-import { Check, X, CreditCard, DollarSign, TrendingUp } from "lucide-react";
 import { useDarkMode } from "../context/DarkModeContext";
+import { useLanguage } from "../context/LanguageContext";
+
+const t = <T,>(locale: string, pt: T, en: T, es: T): T => {
+  const normalized = String(locale || "").toLowerCase();
+  if (normalized.startsWith("en")) return en;
+  if (normalized.startsWith("es")) return es;
+  return pt;
+};
+
+type Plan = {
+  id: "basic" | "plus" | "cognition";
+  name: string;
+  priceLabel: string;
+  priceValue: string;
+  period: string;
+  description: string;
+  features: Array<{ text: string; included: boolean }>;
+  cta: string;
+  popular: boolean;
+  isFree: boolean;
+  gradient: string;
+};
 
 export function Pricing() {
   const { isDarkMode } = useDarkMode();
+  const { locale } = useLanguage();
 
-  const plans = [
-    {
-      name: "Aura Basic",
-      price: "Grátis",
-      period: "para sempre",
-      description: "Experiência completa de assistente residencial",
-      features: [
-        { text: "Acesso a comandos básicos", included: true },
-        { text: "Suporte por e-mail", included: true },
-        { text: "1 usuário", included: true },
-        { text: "Integração com calendário", included: false },
-        { text: "Análise de dados avançada", included: false },
-        { text: "Suporte prioritário", included: false },
-        { text: "API personalizada", included: false },
-      ],
-      cta: "Começar Grátis",
-      ctaLink: "/checkout",
-      popular: false,
-      gradient: "from-gray-600 to-gray-700",
-    },
-    {
-      name: "Aura Plus",
-      price: "29,90",
-      period: "/mês",
-      description: "Para estudantes sem fronteiras",
-      features: [
-        { text: "Interações ilimitadas", included: true },
-        { text: "Todos os comandos avançados", included: true },
-        { text: "Suporte prioritário", included: true },
-        { text: "Até 5 usuários", included: true },
-        { text: "Integração com calendário e e-mail", included: true },
-        { text: "Análise de dados avançada", included: true },
-        { text: "Backup automático na nuvem", included: true },
-        { text: "API personalizada", included: false },
-      ],
-      cta: "Assinar Agora",
-      ctaLink: "/checkout",
-      popular: true,
-      gradient: "from-blue-600 to-purple-600",
-    },
-    {
-      name: "Aura Cognition",
-      price: "59,90",
-      period: "/mês",
-      description: "Para equipes e empresas com necessidades complexas",
-      features: [
-        { text: "Interações ilimitadas", included: true },
-        { text: "Recursos empresariais completos", included: true },
-        { text: "Suporte dedicado 24/7", included: true },
-        { text: "Usuários ilimitados", included: true },
-        { text: "Integração com todas ferramentas", included: true },
-        { text: "Análise e relatórios personalizados", included: true },
-        { text: "SLA garantido", included: true },
-        { text: "API e webhooks personalizados", included: true },
-      ],
-      cta: "Assinar Agora",
-      ctaLink: "/checkout",
-      popular: false,
-      gradient: "from-purple-600 to-blue-700",
-    },
-  ];
+  const plans: Plan[] = t(
+    locale,
+    [
+      {
+        id: "basic",
+        name: "Aura Basic",
+        priceLabel: "Gratis",
+        priceValue: "0",
+        period: "para sempre",
+        description: "Essencial para uso individual.",
+        features: [
+          { text: "Comandos basicos", included: true },
+          { text: "Suporte por e-mail", included: true },
+          { text: "1 usuario", included: true },
+          { text: "Integracao com calendario", included: false },
+          { text: "Analise avancada", included: false },
+        ],
+        cta: "Comecar Gratis",
+        popular: false,
+        isFree: true,
+        gradient: "from-gray-600 to-gray-700",
+      },
+      {
+        id: "plus",
+        name: "Aura Plus",
+        priceLabel: "R$ 29,90",
+        priceValue: "29,90",
+        period: "/mes",
+        description: "Plano completo para estudo e trabalho.",
+        features: [
+          { text: "Interacoes ilimitadas", included: true },
+          { text: "Comandos avancados", included: true },
+          { text: "Suporte prioritario", included: true },
+          { text: "Ate 5 usuarios", included: true },
+          { text: "Integracao com calendario e e-mail", included: true },
+        ],
+        cta: "Assinar Agora",
+        popular: true,
+        isFree: false,
+        gradient: "from-blue-600 to-indigo-600",
+      },
+      {
+        id: "cognition",
+        name: "Aura Cognition",
+        priceLabel: "R$ 59,90",
+        priceValue: "59,90",
+        period: "/mes",
+        description: "Para equipes e operacoes com escala.",
+        features: [
+          { text: "Tudo do Aura Plus", included: true },
+          { text: "Usuarios ilimitados", included: true },
+          { text: "SLA dedicado", included: true },
+          { text: "Relatorios personalizados", included: true },
+          { text: "API e webhooks", included: true },
+        ],
+        cta: "Assinar Agora",
+        popular: false,
+        isFree: false,
+        gradient: "from-violet-600 to-blue-700",
+      },
+    ],
+    [
+      {
+        id: "basic",
+        name: "Aura Basic",
+        priceLabel: "Free",
+        priceValue: "0",
+        period: "forever",
+        description: "Essential plan for individual usage.",
+        features: [
+          { text: "Basic commands", included: true },
+          { text: "Email support", included: true },
+          { text: "1 user", included: true },
+          { text: "Calendar integration", included: false },
+          { text: "Advanced analytics", included: false },
+        ],
+        cta: "Start Free",
+        popular: false,
+        isFree: true,
+        gradient: "from-gray-600 to-gray-700",
+      },
+      {
+        id: "plus",
+        name: "Aura Plus",
+        priceLabel: "$5.90",
+        priceValue: "29,90",
+        period: "/month",
+        description: "Full plan for study and work.",
+        features: [
+          { text: "Unlimited interactions", included: true },
+          { text: "Advanced commands", included: true },
+          { text: "Priority support", included: true },
+          { text: "Up to 5 users", included: true },
+          { text: "Calendar + email integration", included: true },
+        ],
+        cta: "Subscribe Now",
+        popular: true,
+        isFree: false,
+        gradient: "from-blue-600 to-indigo-600",
+      },
+      {
+        id: "cognition",
+        name: "Aura Cognition",
+        priceLabel: "$11.90",
+        priceValue: "59,90",
+        period: "/month",
+        description: "For teams and larger operations.",
+        features: [
+          { text: "Everything in Aura Plus", included: true },
+          { text: "Unlimited users", included: true },
+          { text: "Dedicated SLA", included: true },
+          { text: "Custom reports", included: true },
+          { text: "API + webhooks", included: true },
+        ],
+        cta: "Subscribe Now",
+        popular: false,
+        isFree: false,
+        gradient: "from-violet-600 to-blue-700",
+      },
+    ],
+    [
+      {
+        id: "basic",
+        name: "Aura Basic",
+        priceLabel: "Gratis",
+        priceValue: "0",
+        period: "para siempre",
+        description: "Plan esencial para uso individual.",
+        features: [
+          { text: "Comandos basicos", included: true },
+          { text: "Soporte por e-mail", included: true },
+          { text: "1 usuario", included: true },
+          { text: "Integracion con calendario", included: false },
+          { text: "Analitica avanzada", included: false },
+        ],
+        cta: "Empezar Gratis",
+        popular: false,
+        isFree: true,
+        gradient: "from-gray-600 to-gray-700",
+      },
+      {
+        id: "plus",
+        name: "Aura Plus",
+        priceLabel: "USD 5.90",
+        priceValue: "29,90",
+        period: "/mes",
+        description: "Plan completo para estudio y trabajo.",
+        features: [
+          { text: "Interacciones ilimitadas", included: true },
+          { text: "Comandos avanzados", included: true },
+          { text: "Soporte prioritario", included: true },
+          { text: "Hasta 5 usuarios", included: true },
+          { text: "Integracion calendario + correo", included: true },
+        ],
+        cta: "Suscribirse",
+        popular: true,
+        isFree: false,
+        gradient: "from-blue-600 to-indigo-600",
+      },
+      {
+        id: "cognition",
+        name: "Aura Cognition",
+        priceLabel: "USD 11.90",
+        priceValue: "59,90",
+        period: "/mes",
+        description: "Para equipos y operaciones con escala.",
+        features: [
+          { text: "Todo Aura Plus", included: true },
+          { text: "Usuarios ilimitados", included: true },
+          { text: "SLA dedicado", included: true },
+          { text: "Reportes personalizados", included: true },
+          { text: "API y webhooks", included: true },
+        ],
+        cta: "Suscribirse",
+        popular: false,
+        isFree: false,
+        gradient: "from-violet-600 to-blue-700",
+      },
+    ],
+  );
 
   return (
-    <div className={`py-20 ${isDarkMode ? 'bg-gray-900' : 'bg-[linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]'}`}>
+    <div
+      className={`py-20 ${
+        isDarkMode
+          ? "bg-gray-900"
+          : "bg-[radial-gradient(circle_at_12%_18%,rgba(59,130,246,0.14),transparent_35%),radial-gradient(circle_at_86%_10%,rgba(99,102,241,0.12),transparent_28%),linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]"
+      }`}
+    >
       <div className="mx-auto max-w-7xl px-6 lg:px-8">
-        {/* Header */}
-        <div className="text-center mb-16">
-          <h1 className={`text-4xl md:text-5xl font-bold mb-4 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-            Planos e Preços
+        <header className="mb-14 text-center">
+          <h1 className={`mb-4 text-4xl font-bold md:text-5xl ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+            {t(locale, "Planos e Precos", "Pricing Plans", "Planes y Precios")}
           </h1>
-          <p className={`text-xl max-w-3xl mx-auto ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>
-            Escolha o plano ideal para você ou sua jornada acadêmica.
+          <p className={`mx-auto max-w-3xl text-xl ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>
+            {t(
+              locale,
+              "Escolha o plano ideal para sua rotina de foco e produtividade.",
+              "Choose the best plan for your productivity and focus routine.",
+              "Elige el plan ideal para tu rutina de foco y productividad.",
+            )}
           </p>
-        </div>
+        </header>
 
-        {/* Pricing Cards */}
-        <div className="grid md:grid-cols-3 gap-8 mb-16">
-          {plans.map((plan, index) => (
-            <div
-              key={index}
-              className={`relative rounded-2xl ${
+        <section className="mb-16 grid gap-8 md:grid-cols-3">
+          {plans.map((plan) => (
+            <article
+              key={plan.id}
+              className={`relative rounded-2xl p-8 transition-transform hover:scale-[1.02] ${
                 plan.popular
-                  ? "border-4 border-blue-500 shadow-2xl scale-105"
+                  ? "scale-[1.02] border-4 border-blue-500 shadow-2xl"
                   : isDarkMode
-                  ? "border-2 border-gray-700 shadow-lg"
-                  : "border-2 border-blue-100/80 shadow-[0_20px_60px_rgba(30,64,175,0.12)]"
-              } ${isDarkMode ? 'bg-gray-800' : 'bg-white/90 backdrop-blur-sm'} p-8 transition-transform hover:scale-105`}
+                  ? "border-2 border-gray-700 bg-gray-800 shadow-lg"
+                  : "border-2 border-blue-100/80 bg-white/90 shadow-[0_20px_60px_rgba(30,64,175,0.12)] backdrop-blur-sm"
+              }`}
             >
               {plan.popular && (
-                <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
-                  <span className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-4 py-1 rounded-full text-sm font-semibold">
-                    Mais Popular
-                  </span>
-                </div>
+                <p className="absolute -top-4 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-1 text-sm font-semibold text-white">
+                  {t(locale, "Mais Popular", "Most Popular", "Mas Popular")}
+                </p>
               )}
 
-              <div className="text-center mb-8">
-                <h3 className={`text-2xl font-bold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{plan.name}</h3>
-                <p className={`text-sm mb-4 ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>{plan.description}</p>
-                <div className="flex items-end justify-center gap-1">
-                  <span className={`text-4xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{plan.price}</span>
-                  {plan.period && <span className={`mb-1 ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>{plan.period}</span>}
-                </div>
+              <h2 className={`mb-2 text-2xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>{plan.name}</h2>
+              <p className={`mb-5 text-sm ${isDarkMode ? "text-gray-400" : "text-slate-600"}`}>{plan.description}</p>
+              <div className="mb-6 flex items-end gap-2">
+                <span className={`text-4xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>{plan.priceLabel}</span>
+                {plan.period ? <span className={`${isDarkMode ? "text-gray-400" : "text-slate-600"}`}>{plan.period}</span> : null}
               </div>
 
-              <ul className="space-y-3 mb-8">
-                {plan.features.map((feature, fIndex) => (
-                  <li key={fIndex} className="flex items-start gap-3">
+              <ul className="mb-8 space-y-3">
+                {plan.features.map((feature) => (
+                  <li key={feature.text} className="flex items-start gap-3">
                     {feature.included ? (
-                      <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${isDarkMode ? 'bg-green-900' : 'bg-green-100'}`}>
-                        <Check className={`w-3 h-3 ${isDarkMode ? 'text-green-400' : 'text-green-600'}`} />
-                      </div>
+                      <span className={`mt-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full ${isDarkMode ? "bg-green-900" : "bg-green-100"}`}>
+                        <Check className={`h-3 w-3 ${isDarkMode ? "text-green-400" : "text-green-600"}`} />
+                      </span>
                     ) : (
-                      <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${isDarkMode ? 'bg-gray-700' : 'bg-slate-100'}`}>
-                        <X className="w-3 h-3 text-gray-400" />
-                      </div>
+                      <span className={`mt-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full ${isDarkMode ? "bg-gray-700" : "bg-slate-100"}`}>
+                        <X className="h-3 w-3 text-gray-400" />
+                      </span>
                     )}
-                    <span
-                      className={`text-sm ${
-                        feature.included ? (isDarkMode ? 'text-gray-300' : 'text-slate-700') : 'text-gray-400'
-                      }`}
-                    >
+                    <span className={`text-sm ${feature.included ? (isDarkMode ? "text-gray-300" : "text-slate-700") : "text-gray-400"}`}>
                       {feature.text}
                     </span>
                   </li>
@@ -134,179 +277,118 @@ export function Pricing() {
               </ul>
 
               <Link
-                to={`${plan.ctaLink}?plan=${encodeURIComponent(plan.name)}&price=${encodeURIComponent(plan.name === "Aura Basic" ? "0" : plan.price)}&isFree=${plan.name === "Aura Basic" ? "true" : "false"}`}
-                className={`block w-full py-3 px-6 text-center font-medium rounded-lg transition-all ${
+                to={`/checkout?plan=${encodeURIComponent(plan.name)}&price=${encodeURIComponent(plan.priceValue)}&isFree=${plan.isFree ? "true" : "false"}`}
+                className={`block w-full rounded-lg px-6 py-3 text-center font-medium transition-[transform,box-shadow,background-color,color] duration-300 ${
                   plan.popular
-                    ? `text-white bg-gradient-to-r ${plan.gradient} hover:shadow-xl`
+                    ? `bg-gradient-to-r text-white ${plan.gradient} hover:shadow-xl`
                     : isDarkMode
-                    ? "text-white bg-gray-700 hover:bg-gray-600"
-                    : "text-slate-700 bg-blue-50 hover:bg-blue-100"
+                    ? "bg-gray-700 text-white hover:bg-gray-600"
+                    : "bg-blue-50 text-slate-700 hover:bg-blue-100"
                 }`}
               >
                 {plan.cta}
               </Link>
-            </div>
+            </article>
           ))}
-        </div>
+        </section>
 
-        {/* Payment Journey Section */}
-        <div className={`rounded-2xl p-8 md:p-12 mb-16 ${isDarkMode ? 'bg-gradient-to-r from-blue-700 to-purple-700' : 'bg-gradient-to-r from-blue-600 to-purple-600'} text-white`}>
-          <h2 className="text-3xl font-bold mb-6 text-center">
-            Jornada de Pagamento Simples e Intuitiva
+        <section
+          className={`mb-16 rounded-2xl p-8 md:p-12 text-white ${
+            isDarkMode ? "bg-gradient-to-r from-blue-700 to-indigo-700" : "bg-gradient-to-r from-blue-600 to-indigo-600"
+          }`}
+        >
+          <h2 className="mb-4 text-center text-3xl font-bold">
+            {t(locale, "Pagamento Simples e Seguro", "Simple and Secure Payments", "Pago Simple y Seguro")}
           </h2>
-          <p className={`text-center mb-8 max-w-3xl mx-auto ${isDarkMode ? 'text-blue-200' : 'text-blue-100'}`}>
-            Processos de pagamento seguros e rápidos para você começar imediatamente
+          <p className="mx-auto mb-8 max-w-3xl text-center text-blue-100">
+            {t(
+              locale,
+              "Checkout direto, com confirmacao rapida e ativacao imediata.",
+              "Direct checkout with fast confirmation and instant activation.",
+              "Checkout directo con confirmacion rapida y activacion inmediata.",
+            )}
           </p>
 
-          <div className="grid md:grid-cols-5 gap-4 items-center">
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold mb-2">1</div>
-              <p className="text-sm">Acesse o Aura-Mind</p>
-            </div>
-            <div className="hidden md:block text-center text-2xl">→</div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold mb-2">2</div>
-              <p className="text-sm">Escolha seu plano</p>
-            </div>
-            <div className="hidden md:block text-center text-2xl">→</div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold mb-2">3</div>
-              <p className="text-sm">Realize o pagamento</p>
-            </div>
-            <div className="hidden md:block text-center text-2xl">→</div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold mb-2">4</div>
-              <p className="text-sm">Confirmação instantânea</p>
-            </div>
-            <div className="hidden md:block text-center text-2xl">→</div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold mb-2">5</div>
-              <p className="text-sm">Serviço ativado!</p>
-            </div>
+          <div className="grid items-center gap-4 md:grid-cols-5">
+            {[
+              t(locale, "Escolha plano", "Choose plan", "Elige plan"),
+              t(locale, "Dados de entrega", "Delivery details", "Datos de entrega"),
+              t(locale, "Pagamento", "Payment", "Pago"),
+              t(locale, "Confirmacao", "Confirmation", "Confirmacion"),
+              t(locale, "Ativacao", "Activation", "Activacion"),
+            ].map((step, index) => (
+              <div key={step} className="rounded-xl bg-white/10 p-4 text-center backdrop-blur-sm">
+                <p className="mb-1 text-2xl font-bold">{index + 1}</p>
+                <p className="text-sm">{step}</p>
+              </div>
+            ))}
           </div>
-        </div>
+        </section>
 
-        {/* Payment Methods & Infrastructure */}
-        <div className="grid md:grid-cols-3 gap-8 mb-16">
-          <div className={`rounded-2xl p-8 border-2 ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-blue-100 shadow-sm'}`}>
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center mb-4">
-              <CreditCard className="w-6 h-6 text-white" />
+        <section className="mb-14 grid gap-8 md:grid-cols-3">
+          <article className={`rounded-2xl border-2 p-8 ${isDarkMode ? "border-gray-700 bg-gray-800" : "border-blue-100 bg-white shadow-sm"}`}>
+            <div className="mb-4 inline-flex rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 p-3 text-white">
+              <CreditCard className="h-6 w-6" />
             </div>
-            <h3 className={`text-xl font-bold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-              Formas de Pagamento
+            <h3 className={`mb-3 text-xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+              {t(locale, "Formas de Pagamento", "Payment Methods", "Formas de Pago")}
             </h3>
-            <ul className={`space-y-2 text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-              <li>✓ Stripe (Internacional)</li>
-              <li>✓ PayPal</li>
-              <li>✓ Mercado Pago (Brasil)</li>
-              <li>✓ PIX, Boleto e Cartões</li>
+            <ul className={`space-y-2 text-sm ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>
+              <li>Stripe</li>
+              <li>PayPal</li>
+              <li>Mercado Pago</li>
+              <li>PIX, boleto e cartoes</li>
             </ul>
-          </div>
+          </article>
 
-          <div className={`rounded-2xl p-8 border-2 ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-blue-100 shadow-sm'}`}>
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center mb-4">
-              <DollarSign className="w-6 h-6 text-white" />
+          <article className={`rounded-2xl border-2 p-8 ${isDarkMode ? "border-gray-700 bg-gray-800" : "border-blue-100 bg-white shadow-sm"}`}>
+            <div className="mb-4 inline-flex rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 p-3 text-white">
+              <DollarSign className="h-6 w-6" />
             </div>
-            <h3 className={`text-xl font-bold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-              Transparência Total
+            <h3 className={`mb-3 text-xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+              {t(locale, "Transparencia Total", "Total Transparency", "Transparencia Total")}
             </h3>
-            <ul className={`space-y-2 text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-              <li>✓ Sem taxas ocultas</li>
-              <li>✓ Cancelamento a qualquer momento</li>
-              <li>✓ 14 dias de garantia</li>
-              <li>✓ Preços claros e justos</li>
+            <ul className={`space-y-2 text-sm ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>
+              <li>{t(locale, "Sem taxas ocultas", "No hidden fees", "Sin tarifas ocultas")}</li>
+              <li>{t(locale, "Cancelamento livre", "Cancel anytime", "Cancela cuando quieras")}</li>
+              <li>{t(locale, "Periodo de garantia", "Guarantee period", "Periodo de garantia")}</li>
             </ul>
-          </div>
+          </article>
 
-          <div className={`rounded-2xl p-8 border-2 ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-blue-100 shadow-sm'}`}>
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center mb-4">
-              <TrendingUp className="w-6 h-6 text-white" />
+          <article className={`rounded-2xl border-2 p-8 ${isDarkMode ? "border-gray-700 bg-gray-800" : "border-blue-100 bg-white shadow-sm"}`}>
+            <div className="mb-4 inline-flex rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 p-3 text-white">
+              <TrendingUp className="h-6 w-6" />
             </div>
-            <h3 className={`text-xl font-bold mb-3 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-              Modelo Sustentável
+            <h3 className={`mb-3 text-xl font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
+              {t(locale, "Crescimento Sustentavel", "Sustainable Growth", "Crecimiento Sostenible")}
             </h3>
-            <ul className={`space-y-2 text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-              <li>✓ Infraestrutura em nuvem (AWS)</li>
-              <li>✓ Segurança e criptografia</li>
-              <li>✓ Escalabilidade garantida</li>
-              <li>✓ Investimento em inovação</li>
+            <ul className={`space-y-2 text-sm ${isDarkMode ? "text-gray-300" : "text-slate-600"}`}>
+              <li>AWS cloud</li>
+              <li>{t(locale, "Criptografia ponta a ponta", "End-to-end encryption", "Cifrado de extremo a extremo")}</li>
+              <li>{t(locale, "Escalabilidade garantida", "Guaranteed scalability", "Escalabilidad garantizada")}</li>
             </ul>
-          </div>
-        </div>
+          </article>
+        </section>
 
-        {/* FAQ Section */}
-        <div className={`rounded-2xl p-8 md:p-12 border-2 ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-blue-100 shadow-sm'}`}>
-          <h2 className={`text-3xl font-bold mb-8 text-center ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-            Perguntas Frequentes sobre Pagamento
-          </h2>
-          <div className="grid md:grid-cols-2 gap-8">
-            <div>
-              <h3 className={`font-semibold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                Posso cancelar a qualquer momento?
-              </h3>
-              <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-                Sim! Todos os planos podem ser cancelados a qualquer momento sem multas ou taxas adicionais. Você terá acesso até o final do período já pago.
-              </p>
-            </div>
-            <div>
-              <h3 className={`font-semibold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                Quais formas de pagamento são aceitas?
-              </h3>
-              <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-                Aceitamos Stripe, PayPal e Mercado Pago. Você pode pagar com cartões de crédito (Visa, Mastercard, Amex), boleto bancário e PIX. Pagamentos internacionais também são aceitos.
-              </p>
-            </div>
-            <div>
-              <h3 className={`font-semibold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                Existe período de teste?
-              </h3>
-              <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-                Sim! Todos os planos pagos têm 14 dias de garantia. Se não ficar satisfeito, devolvemos 100% do valor. Você também pode começar com o plano Básico gratuito.
-              </p>
-            </div>
-            <div>
-              <h3 className={`font-semibold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                Posso mudar de plano depois?
-              </h3>
-              <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-                Com certeza! Você pode fazer upgrade ou downgrade do seu plano a qualquer momento. O valor é ajustado proporcionalmente ao período restante.
-              </p>
-            </div>
-            <div>
-              <h3 className={`font-semibold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                Há desconto para pagamento anual?
-              </h3>
-              <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-                Sim! Pagando anualmente, você ganha 2 meses grátis (economize 16%). Entre em contato com nossa equipe para ativar esta opção especial.
-              </p>
-            </div>
-            <div>
-              <h3 className={`font-semibold mb-2 ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                O pagamento é seguro?
-              </h3>
-              <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-slate-600'}`}>
-                Totalmente seguro! Utilizamos plataformas certificadas (Stripe, PayPal, Mercado Pago) com criptografia de ponta a ponta. Seus dados nunca são armazenados diretamente por nós.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Extra CTA */}
-        <div className="mt-12 text-center">
-          <p className={`mb-4 ${isDarkMode ? 'text-gray-400' : 'text-slate-600'}`}>Ainda tem dúvidas sobre qual plano escolher?</p>
+        <div className="text-center">
+          <p className={`mb-4 ${isDarkMode ? "text-gray-400" : "text-slate-600"}`}>
+            {t(
+              locale,
+              "Ainda nao sabe qual plano escolher?",
+              "Still unsure which plan fits you?",
+              "Todavia no sabes que plan elegir?",
+            )}
+          </p>
           <Link
             to="/contato"
-            className={`inline-block px-8 py-3 font-medium rounded-lg transition-all ${
-              isDarkMode
-                ? 'text-blue-400 bg-blue-900/30 hover:bg-blue-900/50'
-                : 'text-blue-700 bg-blue-100/70 hover:bg-blue-200/70'
+            className={`inline-block rounded-lg px-8 py-3 font-medium transition-[background-color,color,box-shadow,transform] duration-300 ${
+              isDarkMode ? "bg-blue-900/30 text-blue-300 hover:bg-blue-900/50" : "bg-blue-100/70 text-blue-700 hover:bg-blue-200/70"
             }`}
           >
-            Fale com Nossa Equipe
+            {t(locale, "Falar com Especialista", "Talk to a Specialist", "Hablar con un Especialista")}
           </Link>
         </div>
       </div>
     </div>
   );
 }
-
