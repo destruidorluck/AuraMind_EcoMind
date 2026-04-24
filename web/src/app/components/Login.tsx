@@ -18,6 +18,7 @@ import AppleIcon from "@mui/icons-material/Apple";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { executeRecaptcha, hasRecaptchaSiteKey } from "../services/recaptcha";
 
 type Feedback = {
   type: "success" | "error";
@@ -72,8 +73,15 @@ export function Login() {
   const navigate = useNavigate();
   const { isDarkMode } = useDarkMode();
   const { locale } = useLanguage();
-  const { isAuthenticated, isLoadingAuth, loginWithEmail, loginWithProvider, requestPhoneOtp, verifyPhoneOtp } =
-    useAuth();
+  const {
+    isAuthenticated,
+    isLoadingAuth,
+    loginWithEmail,
+    loginWithProvider,
+    requestPasswordRecovery,
+    requestPhoneOtp,
+    verifyPhoneOtp,
+  } = useAuth();
   const tr = <T,>(pt: T, en: T, es: T) => t(locale, pt, en, es);
 
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
@@ -81,6 +89,7 @@ export function Login() {
   const [rememberMe, setRememberMe] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRecoveringPassword, setIsRecoveringPassword] = useState(false);
   const [phoneCodeSentTo, setPhoneCodeSentTo] = useState("");
   const [formData, setFormData] = useState({
     email: "",
@@ -190,6 +199,14 @@ export function Login() {
     return Object.keys(nextErrors).length === 0;
   };
 
+  const requestRecaptchaToken = async (action: "login" | "password_recovery") => {
+    if (!hasRecaptchaSiteKey) {
+      return "";
+    }
+
+    return executeRecaptcha(action);
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
@@ -209,7 +226,8 @@ export function Login() {
       setIsSubmitting(true);
 
       try {
-        const user = await loginWithEmail(formData.email.trim().toLowerCase(), formData.password);
+        const captchaToken = await requestRecaptchaToken("login");
+        const user = await loginWithEmail(formData.email.trim().toLowerCase(), formData.password, captchaToken);
         setFeedback({
           type: "success",
           message: tr(
@@ -313,6 +331,54 @@ export function Login() {
       setFeedback({ type: "error", message });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordRecovery = async () => {
+    const normalizedEmail = formData.email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      setErrors((previous) => ({
+        ...previous,
+        email: tr("Informe um email valido para recuperar a senha.", "Enter a valid email to recover your password.", "Ingresa un email valido para recuperar tu contrasena."),
+      }));
+      setFeedback({
+        type: "error",
+        message: tr(
+          "Informe um email valido antes de solicitar a recuperacao.",
+          "Enter a valid email before requesting password recovery.",
+          "Ingresa un email valido antes de solicitar la recuperacion.",
+        ),
+      });
+      return;
+    }
+
+    setIsRecoveringPassword(true);
+    setFeedback(null);
+
+    try {
+      const captchaToken = await requestRecaptchaToken("password_recovery");
+      await requestPasswordRecovery(normalizedEmail, captchaToken);
+      setFeedback({
+        type: "success",
+        message: tr(
+          "Enviamos um link de recuperacao para seu email. Verifique sua caixa de entrada.",
+          "We sent a recovery link to your email. Check your inbox.",
+          "Enviamos un enlace de recuperacion a tu email. Revisa tu bandeja de entrada.",
+        ),
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : tr(
+            "Nao foi possivel iniciar a recuperacao de senha.",
+            "Could not start password recovery.",
+            "No se pudo iniciar la recuperacion de contrasena.",
+          );
+      setFeedback({ type: "error", message });
+    } finally {
+      setIsRecoveringPassword(false);
     }
   };
 
@@ -651,13 +717,16 @@ export function Login() {
                 {tr("Manter-me conectado", "Keep me signed in", "Mantener sesion iniciada")}
               </span>
             </div>
-            <Link to="/contato" className="text-sm text-blue-600 hover:text-blue-700 transition-colors font-medium">
-              {tr(
-                "Precisa de ajuda para recuperar a senha?",
-                "Need help recovering your password?",
-                "Necesitas ayuda para recuperar tu contrasena?",
-              )}
-            </Link>
+            <button
+              type="button"
+              onClick={handlePasswordRecovery}
+              disabled={isSubmitting || isRecoveringPassword || authMethod !== "email"}
+              className="text-sm text-blue-600 hover:text-blue-700 transition-colors font-medium disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isRecoveringPassword
+                ? tr("Enviando link...", "Sending link...", "Enviando enlace...")
+                : tr("Recuperar senha", "Recover password", "Recuperar contrasena")}
+            </button>
           </div>
 
           <div className="mt-2">
@@ -716,6 +785,19 @@ export function Login() {
               tr("Receber codigo por SMS", "Receive SMS code", "Recibir codigo por SMS")
             )}
           </button>
+          {hasRecaptchaSiteKey && (
+            <p className={`text-center text-[11px] leading-relaxed mt-3 ${isDarkMode ? "text-gray-500" : "text-slate-500"}`}>
+              {tr("Protegido por reCAPTCHA v3.", "Protected by reCAPTCHA v3.", "Protegido por reCAPTCHA v3.")}{" "}
+              <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" className="underline">
+                {tr("Privacidade", "Privacy", "Privacidad")}
+              </a>{" "}
+              {tr("e", "and", "y")}{" "}
+              <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer" className="underline">
+                {tr("Termos", "Terms", "Terminos")}
+              </a>
+              .
+            </p>
+          )}
         </form>
 
         <div className="mt-6">

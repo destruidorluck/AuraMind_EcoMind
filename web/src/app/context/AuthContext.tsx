@@ -28,8 +28,9 @@ type AuthContextValue = {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoadingAuth: boolean;
-  loginWithEmail: (email: string, password: string) => Promise<AuthUser>;
+  loginWithEmail: (email: string, password: string, captchaToken?: string) => Promise<AuthUser>;
   registerWithEmail: (email: string, password: string, name: string) => Promise<RegisterResult>;
+  requestPasswordRecovery: (email: string, captchaToken?: string) => Promise<void>;
   requestPhoneOtp: (phone: string) => Promise<string>;
   verifyPhoneOtp: (phone: string, token: string) => Promise<AuthUser>;
   loginWithProvider: (provider: OAuthAuthProvider) => Promise<void>;
@@ -302,7 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const loginWithEmail = async (email: string, password: string) => {
+  const loginWithEmail = async (email: string, password: string, captchaToken?: string) => {
     const supabase = getSupabaseClient();
 
     if (!supabase || !hasSupabaseClientConfig) {
@@ -312,6 +313,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase.auth.signInWithPassword({
       email: normalizeEmail(email),
       password,
+      ...(captchaToken
+        ? {
+          options: {
+            captchaToken,
+          },
+        }
+        : {}),
     });
 
     if (error) {
@@ -372,6 +380,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: nextUser,
       requiresEmailConfirmation: false,
     };
+  };
+
+  const requestPasswordRecovery = async (email: string, captchaToken?: string) => {
+    const supabase = getSupabaseClient();
+
+    if (!supabase || !hasSupabaseClientConfig) {
+      throw new Error("Supabase nao configurado para recuperar senha.");
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(normalizeEmail(email), {
+      redirectTo: getRedirectUrl("/login"),
+      ...(captchaToken ? { captchaToken } : {}),
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
   };
 
   const requestPhoneOtp = async (phone: string) => {
@@ -501,6 +526,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoadingAuth,
     loginWithEmail,
     registerWithEmail,
+    requestPasswordRecovery,
     requestPhoneOtp,
     verifyPhoneOtp,
     loginWithProvider,
