@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { AuraMusicPlayer } from "./AuraMusicPlayer";
 import logoLight from "../../imports/logo-light.png";
 import logoDark from "../../imports/logo-dark.png";
 
@@ -871,6 +872,7 @@ export function Layout() {
       <main id="main-content" className="pt-[calc(4rem+env(safe-area-inset-top))]">
         <Outlet />
       </main>
+      <AuraMusicPlayer />
       <footer className="mt-20 px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] lg:px-8">
         <div
           className={`mx-auto max-w-7xl rounded-[2rem] border p-8 md:p-12 ${isDarkMode

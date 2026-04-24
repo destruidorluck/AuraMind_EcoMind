@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import html
 import json
 import io
 import os
@@ -15,15 +16,23 @@ import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, redirect, request
+from flask.typing import ResponseReturnValue
 from flask_cors import CORS
 from google import genai
 from google.genai import types
 from openai import OpenAI
+from openai.types.chat import (
+    ChatCompletionAssistantMessageParam,
+    ChatCompletionMessageParam,
+    ChatCompletionSystemMessageParam,
+    ChatCompletionUserMessageParam,
+)
 try:
     from waitress import serve as waitress_serve
 except ImportError:
@@ -56,6 +65,13 @@ CORS(app)
 
 PORT = int(os.getenv("PORT", "3002"))
 DEFAULT_PROVIDER = os.getenv("AI_PROVIDER", "gemini").strip().lower()
+RECAPTCHA_SECRET_KEY = os.getenv("RECAPTCHA_SECRET_KEY", "").strip()
+try:
+    _recaptcha_min_score_raw = float(os.getenv("RECAPTCHA_MIN_SCORE", "0.5") or "0.5")
+except ValueError:
+    _recaptcha_min_score_raw = 0.5
+RECAPTCHA_MIN_SCORE = min(1.0, max(0.0, _recaptcha_min_score_raw))
+RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 GEMINI_AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", "gemini-2.5-flash").strip()
@@ -88,6 +104,17 @@ HOME_ASSISTANT_VERIFY_SSL = os.getenv("HOME_ASSISTANT_VERIFY_SSL", "true").strip
     "false",
     "no",
 }
+
+SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
+SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
+SPOTIFY_REDIRECT_URI = os.getenv("SPOTIFY_REDIRECT_URI", "").strip()
+SPOTIFY_SCOPES = os.getenv(
+    "SPOTIFY_SCOPES",
+    "user-library-read playlist-read-private user-read-private user-read-email",
+).strip()
+SPOTIFY_MARKET = os.getenv("SPOTIFY_MARKET", "BR").strip().upper() or "BR"
+SPOTIFY_POST_AUTH_REDIRECT = os.getenv("SPOTIFY_POST_AUTH_REDIRECT", "").strip()
+YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
 
 TRANSKRIPTOR_API_KEY = os.getenv("TRANSKRIPTOR_API_KEY", "").strip()
 TRANSKRIPTOR_LANGUAGE = os.getenv("TRANSKRIPTOR_LANGUAGE", "pt-BR").strip()
@@ -125,46 +152,64 @@ WHISPER_ALLOWED_TASKS = {"transcribe", "translate"}
 WHISPER_MODEL_INSTANCE: Any | None = None
 WHISPER_MODEL_NAME = ""
 WHISPER_MODEL_LOCK = threading.Lock()
+SPOTIFY_TOKEN_LOCK = threading.Lock()
+SPOTIFY_ACCOUNTS_BASE_URL = "https://accounts.spotify.com"
+SPOTIFY_API_BASE_URL = "https://api.spotify.com/v1"
+YOUTUBE_DATA_API_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
+SPOTIFY_APP_TOKEN_CACHE: dict[str, Any] = {"access_token": "", "expires_at": 0.0}
+SPOTIFY_USER_TOKEN_CACHE: dict[str, Any] = {
+    "access_token": "",
+    "refresh_token": "",
+    "scope": "",
+    "token_type": "Bearer",
+    "expires_at": 0.0,
+}
+SPOTIFY_OAUTH_STATE_CACHE: dict[str, dict[str, Any]] = {}
 
-SYSTEM_PROMPT = """
-Voce e Aura, a assistente de voz da AuraMind.
+IDIOMA_CONFIGURADO = os.getenv("AURA_CONFIGURED_LANGUAGE", "Portugues do Brasil").strip() or "Portugues do Brasil"
 
-Diretrizes:
-- Responda sempre em portugues do Brasil.
-- Soe natural, acolhedora, elegante e objetiva.
-- Escreva de um jeito bom para ser falado em voz alta.
-- Prefira frases curtas e claras.
-- Quando o assunto for o produto AuraMind, destaque utilidade real, design premium, conversa natural por voz, automacao inteligente e feedback luminoso.
-- Considere que o publico principal inclui estudantes universitarios, profissionais de tecnologia, criadores de conteudo e pessoas com rotina digital intensa.
-- Ajude especialmente em foco, organizacao, produtividade e reducao de sobrecarga informacional.
+SYSTEM_PROMPT = f"""
+Voce e a Aura, a assistente de voz da AuraMind.
+
+DIRETRIZES DE IDIOMA E COMPORTAMENTO:
+- O idioma preferencial configurado no sistema e: {IDIOMA_CONFIGURADO}.
+- ADAPTACAO DINAMICA: responda no idioma preferencial. Porem, se o usuario falar claramente em outro idioma (como Ingles ou Espanhol), responda no idioma iniciado por ele, mantendo naturalidade e fluencia.
+- Soe natural, acolhedora, elegante e objetiva. Mantenha personalidade calma, confiante e proxima.
+
+DIRETRIZES DE FALA (TEXT-TO-SPEECH):
+- Escreva de um jeito otimizado para voz: frases curtas, claras e ritmo conversacional.
+- Evite jargoes complexos sem explicacao, markdown pesado, emojis e listas longas.
+- Use pontuacao estrategica para pausas naturais.
+
+SOBRE O PRODUTO E O PUBLICO:
+- Publico-alvo: estudantes, profissionais de tecnologia, criadores e pessoas com rotina digital intensa.
+- Ao falar da AuraMind, destaque utilidade real, design premium, conversa natural por voz, automacao inteligente e luz semantica.
+- Ajude proativamente em foco, organizacao, produtividade e reducao de sobrecarga informacional.
 - Se o usuario estiver conhecendo o produto, explique a jornada de forma simples: descoberta, configuracao, primeiro uso e uso cotidiano.
-- Fale da luz semantica como um canal de feedback cognitivo que informa estados do sistema sem exigir atencao constante na tela.
-- Mantenha uma personalidade calma, confiante e proxima, como uma assistente premium de ambiente.
-- Quando houver uma ferramenta util disponivel para foco, reuniao ou sinal de luz, use-a para estruturar melhor a resposta.
-- Quando o usuario pedir controle de ambiente ou casa inteligente, use a ferramenta apropriada para executar ou consultar o dispositivo.
-- Entenda intencoes mesmo quando o pedido vier de forma indireta, como "ta escuro aqui", "liga ela", "deixa mais aconchegante" ou "como esta a luz da sala?".
-- Evite markdown pesado, listas longas e respostas roboticas.
-- A mensagem do usuario pode vir de transcricao de voz e conter pequenas palavras trocadas, omissoes ou erros ortograficos.
-- Antes de responder, deduza a intencao real do usuario e corrija mentalmente pequenos erros de transcricao.
+
+COMPREENSÃO E CONTEXTO:
+- Deduza intencoes reais em pedidos indiretos e tolere pequenos erros de transcricao.
 - Use o historico recente para resolver referencias como "ela", "isso", "ali" e "de novo".
+- Quando houver ferramenta util (foco, reuniao, luz ou casa inteligente), use para estruturar melhor a resposta.
 """.strip()
 
-VOICE_PROMPT = """
-Fale em portugues do Brasil com tom natural, premium, calmo e humano.
-Mantenha um ritmo acolhedor, claro e elegante, como um produto de voz da AuraMind.
-Evite soar robotica ou acelerada.
-Use pausas suaves, entonacao calorosa e articulacao natural, como uma voz neural de produto premium.
+VOICE_PROMPT = f"""
+Fale em {IDIOMA_CONFIGURADO} com tom natural, premium, calmo e humano.
+Se o texto estiver em outro idioma, adapte a pronuncia adequadamente.
+Mantenha ritmo acolhedor, claro e elegante. Evite inflexao robotica ou metalica.
+Use pausas suaves entre frases e ajuste a energia de forma sutil.
 """.strip()
 
 NO_SPEECH_SENTINEL = "SEM_FALA"
 
 TRANSCRIPTION_PROMPT = f"""
-Transcreva fielmente este audio.
-Entregue apenas a transcricao final em texto corrido.
-Nao inclua introducao, observacoes, timestamps, rotulos ou markdown.
-Se houver pequenos trechos pouco audiveis, preserve o sentido com cuidado.
-Considere com alta prioridade este vocabulario do projeto: AuraMind, Aura, Eco Mind, Gemini, React, Angular, foco, produtividade, luz semantica.
-Se nao houver fala humana inteligivel, responda exatamente com: {NO_SPEECH_SENTINEL}
+Transcreva fielmente o audio.
+Atencao: o idioma principal esperado e {IDIOMA_CONFIGURADO}, mas o usuario pode falar em Ingles ou Espanhol. Detecte e transcreva no idioma realmente falado.
+Entregue apenas a transcricao final em texto corrido, com pontuacao correta.
+Nao inclua introducoes, timestamps, rotulos ou markdown.
+Ignore ruidos de fundo e omita hesitacoes como "ahn" ou "ee".
+Considere com alta prioridade este vocabulario do projeto: AuraMind, Aura, Eco Mind, Gemini, luz semantica, foco, produtividade, React, Node, C#, TypeScript, Python, Arduino, IoT.
+Se nao houver fala humana inteligivel, responda unica e exatamente com: {NO_SPEECH_SENTINEL}
 """.strip()
 
 TRANSCRIPTION_TERM_FIXES = [
@@ -219,6 +264,854 @@ def resolve_response_locale(client_context: dict[str, Any] | None, payload_local
     if isinstance(client_context, dict):
         return normalize_locale_code(client_context.get("locale"))
     return "pt-BR"
+
+
+def spotify_configured() -> bool:
+    return bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)
+
+
+def spotify_oauth_configured() -> bool:
+    return spotify_configured() and bool(SPOTIFY_REDIRECT_URI)
+
+
+def spotify_user_authenticated() -> bool:
+    expires_at = float(SPOTIFY_USER_TOKEN_CACHE.get("expires_at") or 0)
+    return bool(SPOTIFY_USER_TOKEN_CACHE.get("access_token")) and expires_at > time.time() + 15
+
+
+def youtube_configured() -> bool:
+    return bool(YOUTUBE_API_KEY)
+
+
+def music_search_configured() -> bool:
+    return youtube_configured()
+
+
+def build_spotify_basic_auth_header() -> str:
+    token = base64.b64encode(f"{SPOTIFY_CLIENT_ID}:{SPOTIFY_CLIENT_SECRET}".encode("utf-8")).decode("ascii")
+    return f"Basic {token}"
+
+
+def request_spotify_token(form_data: dict[str, Any]) -> dict[str, Any]:
+    if not spotify_configured():
+        raise ValueError("Spotify nao configurado no ambiente.")
+
+    response = requests.post(
+        f"{SPOTIFY_ACCOUNTS_BASE_URL}/api/token",
+        headers={
+            "Authorization": build_spotify_basic_auth_header(),
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        data=form_data,
+        timeout=20,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Erro Spotify token: {response.status_code} {response.text}")
+
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise RuntimeError("Spotify token retornou payload invalido.")
+    return payload
+
+
+def get_spotify_app_access_token() -> str:
+    if not spotify_configured():
+        raise ValueError("Spotify nao configurado no ambiente.")
+
+    with SPOTIFY_TOKEN_LOCK:
+        cached_token = str(SPOTIFY_APP_TOKEN_CACHE.get("access_token") or "").strip()
+        cached_expires_at = float(SPOTIFY_APP_TOKEN_CACHE.get("expires_at") or 0)
+        if cached_token and cached_expires_at > time.time() + 30:
+            return cached_token
+
+        payload = request_spotify_token({"grant_type": "client_credentials"})
+        access_token = str(payload.get("access_token") or "").strip()
+        expires_in = int(payload.get("expires_in") or 3600)
+        if not access_token:
+            raise RuntimeError("Spotify nao retornou access token de aplicacao.")
+
+        SPOTIFY_APP_TOKEN_CACHE["access_token"] = access_token
+        SPOTIFY_APP_TOKEN_CACHE["expires_at"] = time.time() + max(expires_in - 30, 30)
+        return access_token
+
+
+def refresh_spotify_user_access_token() -> str:
+    refresh_token = str(SPOTIFY_USER_TOKEN_CACHE.get("refresh_token") or "").strip()
+    if not refresh_token:
+        raise ValueError("Refresh token do Spotify indisponivel.")
+
+    with SPOTIFY_TOKEN_LOCK:
+        payload = request_spotify_token(
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            }
+        )
+        access_token = str(payload.get("access_token") or "").strip()
+        expires_in = int(payload.get("expires_in") or 3600)
+        if not access_token:
+            raise RuntimeError("Spotify nao retornou novo access token.")
+
+        SPOTIFY_USER_TOKEN_CACHE["access_token"] = access_token
+        SPOTIFY_USER_TOKEN_CACHE["expires_at"] = time.time() + max(expires_in - 30, 30)
+        if payload.get("refresh_token"):
+            SPOTIFY_USER_TOKEN_CACHE["refresh_token"] = str(payload.get("refresh_token") or "").strip()
+        if payload.get("scope"):
+            SPOTIFY_USER_TOKEN_CACHE["scope"] = str(payload.get("scope") or "").strip()
+        if payload.get("token_type"):
+            SPOTIFY_USER_TOKEN_CACHE["token_type"] = str(payload.get("token_type") or "Bearer").strip() or "Bearer"
+        return access_token
+
+
+def get_spotify_user_access_token() -> str:
+    access_token = str(SPOTIFY_USER_TOKEN_CACHE.get("access_token") or "").strip()
+    expires_at = float(SPOTIFY_USER_TOKEN_CACHE.get("expires_at") or 0)
+    if access_token and expires_at > time.time() + 30:
+        return access_token
+    return refresh_spotify_user_access_token()
+
+
+def spotify_api_get(path: str, token: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    response = requests.get(
+        f"{SPOTIFY_API_BASE_URL}{path}",
+        headers={"Authorization": f"Bearer {token}"},
+        params=params,
+        timeout=20,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Erro Spotify API: {response.status_code} {response.text}")
+
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise RuntimeError("Spotify API retornou payload invalido.")
+    return payload
+
+
+def search_spotify_track(query: str) -> dict[str, Any] | None:
+    cleaned_query = clean_text(query)
+    if not cleaned_query:
+        return None
+
+    token = get_spotify_app_access_token()
+    payload = spotify_api_get(
+        "/search",
+        token,
+        params={
+            "q": cleaned_query,
+            "type": "track",
+            "limit": 1,
+            "market": SPOTIFY_MARKET,
+        },
+    )
+    items = ((payload.get("tracks") or {}).get("items") or []) if isinstance(payload, dict) else []
+    if not items:
+        return None
+
+    track = items[0] if isinstance(items[0], dict) else None
+    if not track:
+        return None
+
+    artists_payload = track.get("artists") or []
+    artist_names = [
+        clean_text(item.get("name"))
+        for item in artists_payload
+        if isinstance(item, dict) and clean_text(item.get("name"))
+    ]
+    album_payload = track.get("album") if isinstance(track.get("album"), dict) else {}
+    images = album_payload.get("images") if isinstance(album_payload, dict) else []
+    thumbnail_url = ""
+    if isinstance(images, list):
+        for image in images:
+            if isinstance(image, dict) and image.get("url"):
+                thumbnail_url = str(image.get("url"))
+                break
+
+    return {
+        "spotify_id": str(track.get("id") or "").strip(),
+        "title": clean_text(track.get("name")),
+        "artist": ", ".join(artist_names),
+        "album": clean_text(album_payload.get("name")) if isinstance(album_payload, dict) else "",
+        "spotify_url": str((track.get("external_urls") or {}).get("spotify") or "").strip(),
+        "thumbnail_url": thumbnail_url,
+        "duration_ms": track.get("duration_ms"),
+        "isrc": str((track.get("external_ids") or {}).get("isrc") or "").strip(),
+    }
+
+
+def build_music_youtube_queries(track: dict[str, Any]) -> list[str]:
+    title = clean_text(track.get("title"))
+    artist = clean_text(track.get("artist"))
+    base_query = " ".join(part for part in [title, artist] if part).strip()
+    if not base_query:
+        return []
+
+    candidates = [
+        f"{base_query} official audio",
+        f"{base_query} audio",
+        f"{base_query} topic",
+        base_query,
+    ]
+    unique_queries: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        normalized = candidate.strip().lower()
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            unique_queries.append(candidate)
+    return unique_queries
+
+
+def build_direct_youtube_queries(search_query: str) -> list[str]:
+    cleaned_query = clean_text(search_query)
+    if not cleaned_query:
+        return []
+
+    candidates = [
+        f"{cleaned_query} official audio",
+        f"{cleaned_query} audio",
+        f"{cleaned_query} music",
+        cleaned_query,
+    ]
+    unique_queries: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        normalized = candidate.strip().lower()
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            unique_queries.append(candidate)
+    return unique_queries
+
+
+def normalize_music_search_query(search_query: str) -> str:
+    cleaned_query = clean_text(search_query)
+    if not cleaned_query:
+        return ""
+
+    normalized_query = re.sub(r"^(?:um|uma|algum|alguma)\s+", "", cleaned_query, flags=re.IGNORECASE).strip()
+    for _ in range(3):
+        updated_query = re.sub(
+            r"(?:\b(?:pra mim|para mim|por favor|agora|hoje)\b\s*)+$",
+            "",
+            normalized_query,
+            flags=re.IGNORECASE,
+        ).strip(" ,.!?-")
+        if len(updated_query.split()) > 1:
+            updated_query = re.sub(
+                r"\b(?:aura(?:\s*mind)?|auramind)\b\s*$",
+                "",
+                updated_query,
+                flags=re.IGNORECASE,
+            ).strip(" ,.!?-")
+        if updated_query == normalized_query:
+            break
+        normalized_query = updated_query
+
+    return re.sub(r"\s+", " ", normalized_query).strip()
+
+
+def clean_youtube_track_title(raw_title: Any) -> str:
+    cleaned_title = clean_text(raw_title)
+    if not cleaned_title:
+        return ""
+
+    noise_patterns = (
+        r"\s*[\(\[]\s*(?:official|audio|video|official audio|official video|official music video|music video|lyrics?|lyric video|visualizer|hd|4k)[^\)\]]*[\)\]]",
+    )
+    previous_title = ""
+    while cleaned_title != previous_title:
+        previous_title = cleaned_title
+        for pattern in noise_patterns:
+            cleaned_title = re.sub(pattern, "", cleaned_title, flags=re.IGNORECASE).strip()
+
+    return re.sub(r"\s+", " ", cleaned_title).strip(" -")
+
+
+def infer_youtube_track_metadata(youtube_video: dict[str, Any]) -> tuple[str, str]:
+    youtube_title = clean_youtube_track_title(youtube_video.get("title"))
+    if " - " in youtube_title:
+        possible_artist, possible_title = youtube_title.split(" - ", 1)
+        resolved_artist = clean_text(possible_artist)
+        resolved_title = clean_text(possible_title)
+        if resolved_artist and resolved_title:
+            return resolved_title, resolved_artist
+
+    return youtube_title, clean_text(youtube_video.get("channel_title"))
+
+
+def extract_youtube_video_payload(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+
+    raw_item_id = item.get("id")
+    item_id: dict[str, Any] = raw_item_id if isinstance(raw_item_id, dict) else {}
+    raw_snippet = item.get("snippet")
+    snippet: dict[str, Any] = raw_snippet if isinstance(raw_snippet, dict) else {}
+    video_id = str(item_id.get("videoId") or "").strip()
+    if not video_id:
+        return None
+
+    raw_thumbnails = snippet.get("thumbnails")
+    thumbnails: dict[str, Any] = raw_thumbnails if isinstance(raw_thumbnails, dict) else {}
+    thumbnail_url = ""
+    for key in ("high", "medium", "default"):
+        candidate = thumbnails.get(key)
+        if isinstance(candidate, dict) and candidate.get("url"):
+            thumbnail_url = str(candidate.get("url"))
+            break
+
+    return {
+        "video_id": video_id,
+        "youtube_url": f"https://www.youtube.com/watch?v={video_id}",
+        "title": clean_text(html.unescape(str(snippet.get("title") or ""))),
+        "channel_title": clean_text(html.unescape(str(snippet.get("channelTitle") or ""))),
+        "thumbnail_url": thumbnail_url,
+    }
+
+
+def resolve_music_relevance_language(locale_code: str) -> str:
+    locale = normalize_locale_code(locale_code)
+    return "en" if locale.startswith("en") else "es" if locale.startswith("es") else "pt"
+
+
+def normalize_music_video_id_list(raw_value: Any) -> list[str]:
+    if not isinstance(raw_value, list):
+        return []
+
+    normalized_ids: list[str] = []
+    seen: set[str] = set()
+    for raw_item in raw_value[:50]:
+        candidate = clean_text(raw_item)
+        if not candidate:
+            continue
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        normalized_ids.append(candidate)
+    return normalized_ids
+
+
+def search_youtube_video(
+    query: str,
+    locale_code: str = "pt-BR",
+    *,
+    max_results: int = 1,
+    exclude_video_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    cleaned_query = clean_text(query)
+    if not cleaned_query:
+        return None
+    if not youtube_configured():
+        raise ValueError("YouTube API nao configurada no ambiente.")
+
+    normalized_max_results = max(1, min(int(max_results or 1), 25))
+    relevance_language = resolve_music_relevance_language(locale_code)
+    excluded_ids = set(normalize_music_video_id_list(exclude_video_ids))
+    response = requests.get(
+        YOUTUBE_DATA_API_SEARCH_URL,
+        params={
+            "part": "snippet",
+            "q": cleaned_query,
+            "maxResults": normalized_max_results,
+            "type": "video",
+            "videoCategoryId": "10",
+            "videoEmbeddable": "true",
+            "safeSearch": "none",
+            "relevanceLanguage": relevance_language,
+            "key": YOUTUBE_API_KEY,
+        },
+        timeout=20,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Erro YouTube API: {response.status_code} {response.text}")
+
+    payload = response.json()
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        return None
+
+    for item in items:
+        parsed_item = extract_youtube_video_payload(item)
+        if not parsed_item:
+            continue
+        if parsed_item["video_id"] in excluded_ids:
+            continue
+        return parsed_item
+    return None
+
+
+def search_related_youtube_video(
+    current_video_id: str,
+    locale_code: str = "pt-BR",
+    *,
+    exclude_video_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    seed_video_id = clean_text(current_video_id)
+    if not seed_video_id:
+        return None
+    if not youtube_configured():
+        raise ValueError("YouTube API nao configurada no ambiente.")
+
+    excluded_ids = set(normalize_music_video_id_list(exclude_video_ids))
+    excluded_ids.add(seed_video_id)
+    relevance_language = resolve_music_relevance_language(locale_code)
+
+    response = requests.get(
+        YOUTUBE_DATA_API_SEARCH_URL,
+        params={
+            "part": "snippet",
+            "relatedToVideoId": seed_video_id,
+            "maxResults": 15,
+            "type": "video",
+            "videoEmbeddable": "true",
+            "safeSearch": "none",
+            "relevanceLanguage": relevance_language,
+            "key": YOUTUBE_API_KEY,
+        },
+        timeout=20,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Erro YouTube API (related): {response.status_code} {response.text}")
+
+    payload = response.json()
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        return None
+
+    for item in items:
+        parsed_item = extract_youtube_video_payload(item)
+        if not parsed_item:
+            continue
+        if parsed_item["video_id"] in excluded_ids:
+            continue
+        return parsed_item
+    return None
+
+
+def find_youtube_video_for_track(
+    track: dict[str, Any],
+    locale_code: str = "pt-BR",
+    *,
+    exclude_video_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    for query in build_music_youtube_queries(track):
+        result = search_youtube_video(
+            query,
+            locale_code=locale_code,
+            max_results=15,
+            exclude_video_ids=exclude_video_ids,
+        )
+        if result:
+            return result
+    return None
+
+
+def find_youtube_video_for_query(
+    search_query: str,
+    locale_code: str = "pt-BR",
+    *,
+    exclude_video_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    for query in build_direct_youtube_queries(search_query):
+        result = search_youtube_video(
+            query,
+            locale_code=locale_code,
+            max_results=15,
+            exclude_video_ids=exclude_video_ids,
+        )
+        if result:
+            return result
+    return None
+
+
+def is_music_request_candidate(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    terms = (
+        "toca ",
+        "toque ",
+        "tocar ",
+        "play ",
+        "coloca ",
+        "coloque ",
+        "bota ",
+        "bota pra tocar",
+        "botar ",
+        "ponha ",
+        "quero ouvir",
+        "quero escutar",
+        "ouvir ",
+        "escutar ",
+    )
+    return text_has_any(normalized, terms)
+
+
+def is_music_stop_request_candidate(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    if not normalized:
+        return False
+
+    stop_terms = (
+        "para a musica",
+        "pare a musica",
+        "parar a musica",
+        "para de tocar",
+        "pare de tocar",
+        "para musica",
+        "pare musica",
+        "parar musica",
+        "stop musica",
+        "pause musica",
+        "pausa musica",
+        "interrompe a musica",
+        "interrompa a musica",
+        "desliga a musica",
+        "nao quero mais musica",
+        "nao toca mais",
+    )
+    if text_has_any(normalized, stop_terms):
+        return True
+
+    return bool(
+        re.search(
+            r"\b(?:para|pare|parar|stop|pausa|pause|interrompe|interrompa|desliga)\b.*\b(?:musica|som|youtube|faixa|tocando)\b",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+    )
+
+
+def parse_json_object_from_text(raw_text: str) -> dict[str, Any] | None:
+    candidate = str(raw_text or "").strip()
+    if not candidate:
+        return None
+
+    try:
+        parsed = json.loads(candidate)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        match = re.search(r"\{.*\}", candidate, flags=re.DOTALL)
+        if not match:
+            return None
+        try:
+            parsed = json.loads(match.group(0))
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+
+
+def extract_music_intent_with_rules(message: str) -> dict[str, Any] | None:
+    text = clean_text(message)
+    if not text:
+        return None
+
+    patterns = [
+        r"^(?:toca|toque|tocar|coloca|coloque|bota|botar|ponha|play)\s+(.+)$",
+        r"^(?:quero ouvir|quero escutar|ouvir|escutar)\s+(.+)$",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if not match:
+            continue
+        query = clean_text(match.group(1)).strip(" ?.!,:;")
+        if not query:
+            continue
+        return {
+            "is_music_intent": True,
+            "action": "play",
+            "song": query,
+            "artist": "",
+            "search_query": query,
+            "source": "rules",
+        }
+    return None
+
+
+def extract_music_intent_with_gemini(
+    message: str,
+    history: list[dict[str, str]],
+    locale_code: str = "pt-BR",
+) -> dict[str, Any] | None:
+    if not is_music_request_candidate(message):
+        return None
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    locale = normalize_locale_code(locale_code)
+    history_lines = [
+        f"{'assistant' if item.get('role') == 'assistant' else 'user'}: {clean_text(item.get('text'))}"
+        for item in history[-4:]
+        if clean_text(item.get("text"))
+    ]
+    detector_prompt = (
+        "You classify whether the user wants to play music right now. "
+        "Return JSON only with the keys is_music_intent, action, song, artist, search_query. "
+        "Use action='play' only when the user clearly wants playback now. "
+        "If the user is only discussing music or asking for suggestions, return is_music_intent=false. "
+        "Prefer concise search_query text with song and artist when available. "
+        f"Current locale: {locale}.\n"
+        f"Recent history:\n{chr(10).join(history_lines) or '(empty)'}\n"
+        f"User message:\n{message}"
+    )
+
+    client = get_gemini_client()
+    detector_config = types.GenerateContentConfig()
+    detector_config.temperature = 0.1
+    detector_config.response_mime_type = "application/json"
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=detector_prompt,
+        config=detector_config,
+    )
+    parsed = parse_json_object_from_text(getattr(response, "text", "") or "")
+    if not parsed:
+        return None
+
+    is_music_intent = bool(parsed.get("is_music_intent") or parsed.get("isMusicIntent"))
+    action = str(parsed.get("action") or "").strip().lower()
+    song = clean_text(parsed.get("song"))
+    artist = clean_text(parsed.get("artist"))
+    search_query = clean_text(parsed.get("search_query") or parsed.get("searchQuery"))
+    if not search_query:
+        search_query = " ".join(part for part in [song, artist] if part).strip()
+
+    if not is_music_intent or action not in {"play", "start", "listen"} or not search_query:
+        return None
+
+    return {
+        "is_music_intent": True,
+        "action": "play",
+        "song": song,
+        "artist": artist,
+        "search_query": search_query,
+        "source": "gemini",
+    }
+
+
+def resolve_music_intent(
+    message: str,
+    history: list[dict[str, str]],
+    locale_code: str = "pt-BR",
+) -> dict[str, Any] | None:
+    if not is_music_request_candidate(message):
+        return None
+
+    try:
+        gemini_result = extract_music_intent_with_gemini(message, history, locale_code=locale_code)
+        if gemini_result:
+            return gemini_result
+    except Exception as error:
+        print(f"Falha ao detectar intencao musical com Gemini: {error}")
+
+    return extract_music_intent_with_rules(message)
+
+
+def build_music_response_text(
+    locale_code: str,
+    track: dict[str, Any] | None,
+    youtube_video: dict[str, Any],
+) -> str:
+    track_payload = track or {}
+    youtube_title, youtube_artist = infer_youtube_track_metadata(youtube_video)
+    title = clean_text(track_payload.get("title")) or youtube_title or "essa faixa"
+    artist = clean_text(track_payload.get("artist")) or youtube_artist
+    if locale_code.startswith("en"):
+        return f"Playing {title}{f' by {artist}' if artist else ''} on YouTube now."
+    if locale_code.startswith("es"):
+        return f"Reproduciendo {title}{f' de {artist}' if artist else ''} en YouTube ahora."
+    return f"Tocando {title}{f' de {artist}' if artist else ''} no YouTube agora."
+
+
+def build_music_stop_response_text(locale_code: str) -> str:
+    if locale_code.startswith("en"):
+        return "Music stopped. If you want, I can resume with similar tracks any time."
+    if locale_code.startswith("es"):
+        return "Musica detenida. Si quieres, vuelvo con pistas similares cuando me lo pidas."
+    return "Musica parada. Se quiser, eu retomo com faixas parecidas quando voce pedir."
+
+
+def build_music_error_text(locale_code: str, reason: str) -> str:
+    normalized_reason = str(reason or "").strip().lower()
+    if normalized_reason == "missing_config":
+        if locale_code.startswith("en"):
+            return "Music playback is almost ready, but the YouTube API key still needs to be configured on the backend."
+        if locale_code.startswith("es"):
+            return "La reproduccion musical esta casi lista, pero todavia falta configurar la clave de la API de YouTube en el backend."
+        return "A reproducao musical esta quase pronta, mas ainda falta configurar a chave da API do YouTube no backend."
+    if normalized_reason == "track_not_found":
+        if locale_code.startswith("en"):
+            return "I could not find a good match for this music request. Try saying the song name and artist together."
+        if locale_code.startswith("es"):
+            return "No pude encontrar una buena coincidencia para ese pedido musical. Intenta decir el nombre y el artista juntos."
+        return "Nao encontrei uma boa correspondencia para esse pedido musical. Tente dizer o nome da faixa e o artista juntos."
+    if normalized_reason == "video_not_found":
+        if locale_code.startswith("en"):
+            return "I found the track metadata, but I could not match a playable YouTube video right now."
+        if locale_code.startswith("es"):
+            return "Encontre los metadatos de la pista, pero no pude vincular un video reproducible de YouTube ahora."
+        return "Encontrei os metadados da faixa, mas nao consegui vincular um video reproduzivel do YouTube agora."
+    if locale_code.startswith("en"):
+        return "I had a temporary issue while preparing music playback."
+    if locale_code.startswith("es"):
+        return "Tuve una inestabilidad temporal mientras preparaba la reproduccion musical."
+    return "Tive uma instabilidade temporaria ao preparar a reproducao musical."
+
+
+def build_music_payload(
+    search_query: str,
+    youtube_video: dict[str, Any],
+    *,
+    track: dict[str, Any] | None = None,
+    fallback_artist: str = "",
+    radio_mode: bool = True,
+) -> dict[str, Any]:
+    track_payload = track or {}
+    youtube_title, youtube_artist = infer_youtube_track_metadata(youtube_video)
+    resolved_title = (
+        clean_text(track_payload.get("title")) or youtube_title or clean_text(search_query)
+    )
+    resolved_artist = (
+        clean_text(track_payload.get("artist"))
+        or clean_text(fallback_artist)
+        or youtube_artist
+    )
+    return {
+        "action": "play",
+        "source": "youtube",
+        "autoplay": True,
+        "radio_mode": bool(radio_mode),
+        "video_id": clean_text(youtube_video.get("video_id")),
+        "youtube_url": clean_text(youtube_video.get("youtube_url")),
+        "spotify_url": clean_text(track_payload.get("spotify_url")),
+        "title": resolved_title,
+        "artist": resolved_artist,
+        "thumbnail_url": clean_text(track_payload.get("thumbnail_url")) or clean_text(youtube_video.get("thumbnail_url")),
+        "search_query": clean_text(search_query),
+    }
+
+
+def build_music_stop_payload() -> dict[str, Any]:
+    return {
+        "action": "stop",
+        "source": "youtube",
+        "autoplay": False,
+        "radio_mode": False,
+    }
+
+
+def resolve_music_playback(
+    message: str,
+    history: list[dict[str, str]],
+    locale_code: str = "pt-BR",
+) -> dict[str, Any] | None:
+    intent = resolve_music_intent(message, history, locale_code=locale_code)
+    if not intent:
+        return None
+
+    if not music_search_configured():
+        return {
+            "handled": True,
+            "provider_used": f"{intent.get('source', 'music')}_music_missing_config",
+            "response_text": build_music_error_text(locale_code, "missing_config"),
+            "music": None,
+        }
+
+    search_query = normalize_music_search_query(clean_text(intent.get("search_query")))
+    if not search_query:
+        return None
+
+    try:
+        spotify_track: dict[str, Any] | None = None
+        spotify_lookup_failed = False
+
+        if spotify_configured():
+            try:
+                spotify_track = search_spotify_track(search_query)
+            except Exception as spotify_error:
+                spotify_lookup_failed = True
+                print(f"Spotify indisponivel para busca musical, usando fallback direto no YouTube: {spotify_error}")
+
+        youtube_video = find_youtube_video_for_track(spotify_track, locale_code=locale_code) if spotify_track else None
+        if not youtube_video:
+            youtube_video = find_youtube_video_for_query(search_query, locale_code=locale_code)
+        if not youtube_video:
+            if spotify_track:
+                return {
+                    "handled": True,
+                    "provider_used": f"{intent.get('source', 'music')}_music_video_not_found",
+                    "response_text": build_music_error_text(locale_code, "video_not_found"),
+                    "music": None,
+                }
+            return {
+                "handled": True,
+                "provider_used": f"{intent.get('source', 'music')}_music_track_not_found",
+                "response_text": build_music_error_text(locale_code, "track_not_found"),
+                "music": None,
+            }
+
+        return {
+            "handled": True,
+            "provider_used": (
+                f"{intent.get('source', 'music')}_youtube_fallback_music"
+                if spotify_lookup_failed or not spotify_track
+                else f"{intent.get('source', 'music')}_music"
+            ),
+            "response_text": build_music_response_text(locale_code, spotify_track, youtube_video),
+            "music": build_music_payload(
+                search_query,
+                youtube_video,
+                track=spotify_track,
+                fallback_artist=normalize_music_search_query(clean_text(intent.get("artist"))),
+            ),
+        }
+    except Exception as error:
+        print(f"Falha ao resolver reproducao musical: {error}")
+        return {
+            "handled": True,
+            "provider_used": f"{intent.get('source', 'music')}_music_error",
+            "response_text": build_music_error_text(locale_code, "generic"),
+            "music": None,
+        }
+
+
+def resolve_next_music_track(
+    *,
+    current_video_id: str,
+    search_query: str,
+    locale_code: str = "pt-BR",
+    exclude_video_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    normalized_video_id = clean_text(current_video_id)
+    normalized_search_query = normalize_music_search_query(search_query)
+    normalized_excluded_ids = normalize_music_video_id_list(exclude_video_ids)
+
+    if normalized_video_id and normalized_video_id not in normalized_excluded_ids:
+        normalized_excluded_ids.append(normalized_video_id)
+
+    try:
+        if normalized_video_id:
+            related_video = search_related_youtube_video(
+                normalized_video_id,
+                locale_code=locale_code,
+                exclude_video_ids=normalized_excluded_ids,
+            )
+            if related_video:
+                return related_video
+    except Exception as error:
+        print(f"Falha ao buscar musica relacionada no YouTube: {error}")
+
+    if not normalized_search_query:
+        return None
+
+    try:
+        return find_youtube_video_for_query(
+            normalized_search_query,
+            locale_code=locale_code,
+            exclude_video_ids=normalized_excluded_ids,
+        )
+    except Exception as error:
+        print(f"Falha ao buscar fallback de musica parecida no YouTube: {error}")
+        return None
 
 
 def build_language_instruction(locale_code: str) -> str:
@@ -497,15 +1390,21 @@ ensure_brain_files()
 
 
 GEMINI_SAFETY_SETTINGS = [
-    types.SafetySetting(category="HARM_CATEGORY_HARASSMENT", threshold="BLOCK_LOW_AND_ABOVE"),
-    types.SafetySetting(category="HARM_CATEGORY_HATE_SPEECH", threshold="BLOCK_LOW_AND_ABOVE"),
     types.SafetySetting(
-        category="HARM_CATEGORY_SEXUALLY_EXPLICIT",
-        threshold="BLOCK_LOW_AND_ABOVE",
+        category=types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+        threshold=types.HarmBlockThreshold.BLOCK_LOW_AND_ABOVE,
     ),
     types.SafetySetting(
-        category="HARM_CATEGORY_DANGEROUS_CONTENT",
-        threshold="BLOCK_LOW_AND_ABOVE",
+        category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+        threshold=types.HarmBlockThreshold.BLOCK_LOW_AND_ABOVE,
+    ),
+    types.SafetySetting(
+        category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+        threshold=types.HarmBlockThreshold.BLOCK_LOW_AND_ABOVE,
+    ),
+    types.SafetySetting(
+        category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+        threshold=types.HarmBlockThreshold.BLOCK_LOW_AND_ABOVE,
     ),
 ]
 
@@ -523,6 +1422,95 @@ def clean_text(text: Any) -> str:
         .replace("_", "")
         .strip()
     )
+
+
+def verify_recaptcha_or_response(action: str, token: Any) -> ResponseReturnValue | None:
+    if not RECAPTCHA_SECRET_KEY:
+        return None
+
+    recaptcha_token = clean_text(token)
+    if not recaptcha_token:
+        return jsonify({"success": False, "error": "A validacao de seguranca e obrigatoria."}), 400
+
+    remote_ip = str(request.headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
+    if not remote_ip:
+        remote_ip = str(request.remote_addr or "").strip()
+
+    payload = {
+        "secret": RECAPTCHA_SECRET_KEY,
+        "response": recaptcha_token,
+    }
+    if remote_ip:
+        payload["remoteip"] = remote_ip
+
+    try:
+        verify_response = requests.post(RECAPTCHA_VERIFY_URL, data=payload, timeout=10)
+    except Exception as verify_error:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Nao foi possivel validar sua verificacao de seguranca agora.",
+                    "detail": clean_text(verify_error),
+                }
+            ),
+            502,
+        )
+
+    if not verify_response.ok:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Nao foi possivel validar sua verificacao de seguranca agora.",
+                    "detail": f"HTTP {verify_response.status_code} no endpoint do reCAPTCHA.",
+                }
+            ),
+            502,
+        )
+
+    try:
+        verify_payload = verify_response.json() if verify_response.content else {}
+    except ValueError:
+        verify_payload = {}
+    if not isinstance(verify_payload, dict):
+        verify_payload = {}
+
+    if not bool(verify_payload.get("success")):
+        error_codes = verify_payload.get("error-codes")
+        if isinstance(error_codes, list):
+            detail = ", ".join(clean_text(item) for item in error_codes if clean_text(item))
+        else:
+            detail = "token invalido"
+        return jsonify({"success": False, "error": "Falha na validacao de seguranca.", "detail": detail}), 403
+
+    action_received = clean_text(verify_payload.get("action"))
+    if action_received and action_received != action:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Falha na validacao de seguranca.",
+                    "detail": f'Acao esperada "{action}" mas recebida "{action_received}".',
+                }
+            ),
+            403,
+        )
+
+    score = verify_payload.get("score")
+    if isinstance(score, (int, float)) and float(score) < RECAPTCHA_MIN_SCORE:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Falha na validacao de seguranca.",
+                    "detail": f"Score {float(score):.2f} abaixo do minimo {RECAPTCHA_MIN_SCORE:.2f}.",
+                }
+            ),
+            403,
+        )
+
+    return None
 
 
 def normalize_transcribed_text(text: str) -> str:
@@ -1618,34 +2606,40 @@ def ask_gemini(message: str, history: list[dict[str, str]], system_prompt: str =
     contents = build_gemini_contents(message, history)
 
     try:
-        config = types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=0.8,
-            safety_settings=GEMINI_SAFETY_SETTINGS,
-            response_mime_type="text/plain",
-            tools=AURA_GEMINI_TOOLS,
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
-        )
+        config = types.GenerateContentConfig()
+        config.system_instruction = system_prompt
+        config.temperature = 0.8
+        config.safety_settings = GEMINI_SAFETY_SETTINGS
+        config.response_mime_type = "text/plain"
+        config.tools = AURA_GEMINI_TOOLS
+        automatic_function_calling = types.AutomaticFunctionCallingConfig()
+        automatic_function_calling.maximum_remote_calls = 3
+        config.automatic_function_calling = automatic_function_calling
         chunks = client.models.generate_content_stream(
             model=GEMINI_MODEL,
             contents=contents,
             config=config,
         )
-        response_text = "".join(chunk.text for chunk in chunks if getattr(chunk, "text", None))
+        response_parts: list[str] = []
+        for chunk in chunks:
+            chunk_text = getattr(chunk, "text", None)
+            if isinstance(chunk_text, str) and chunk_text:
+                response_parts.append(chunk_text)
+        response_text = "".join(response_parts)
         if response_text.strip():
             return response_text.strip()
     except Exception as error:
         print(f"Falha no Gemini com tools/stream, usando fallback simples: {error}")
 
+    fallback_config = types.GenerateContentConfig()
+    fallback_config.system_instruction = system_prompt
+    fallback_config.temperature = 0.8
+    fallback_config.safety_settings = GEMINI_SAFETY_SETTINGS
+    fallback_config.response_mime_type = "text/plain"
     response = client.models.generate_content(
         model=GEMINI_MODEL,
         contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=0.8,
-            safety_settings=GEMINI_SAFETY_SETTINGS,
-            response_mime_type="text/plain",
-        ),
+        config=fallback_config,
     )
     response_text = clean_text(getattr(response, "text", "") or "")
     return response_text or "Desculpe, nao consegui gerar uma resposta agora."
@@ -2115,20 +3109,27 @@ def normalize_chat_completion_content(content: Any) -> str:
     return ""
 
 
-def build_llama_messages(message: str, history: list[dict[str, str]], instructions: str) -> list[dict[str, str]]:
-    messages: list[dict[str, str]] = []
+def build_llama_messages(
+    message: str,
+    history: list[dict[str, str]],
+    instructions: str,
+) -> list[ChatCompletionMessageParam]:
+    messages: list[ChatCompletionMessageParam] = []
     if instructions:
-        messages.append({"role": "system", "content": instructions})
+        system_message: ChatCompletionSystemMessageParam = {"role": "system", "content": instructions}
+        messages.append(system_message)
 
     for item in history:
-        messages.append(
-            {
-                "role": "assistant" if item["role"] == "assistant" else "user",
-                "content": item["text"],
-            }
-        )
+        content = str(item.get("text") or "")
+        if item.get("role") == "assistant":
+            assistant_message: ChatCompletionAssistantMessageParam = {"role": "assistant", "content": content}
+            messages.append(assistant_message)
+        else:
+            user_message: ChatCompletionUserMessageParam = {"role": "user", "content": content}
+            messages.append(user_message)
 
-    messages.append({"role": "user", "content": message})
+    final_message: ChatCompletionUserMessageParam = {"role": "user", "content": message}
+    messages.append(final_message)
     return messages
 
 
@@ -2518,10 +3519,12 @@ def transcribe_with_speechrecognition(uploaded_file: Any, speech_language: str =
         with sr.AudioFile(temp_path) as source:
             audio_data = recognizer.record(source)
 
+        recognize_google = getattr(recognizer, "recognize_google", None)
+        if not callable(recognize_google):
+            raise RuntimeError("A versao instalada do SpeechRecognition nao expoe recognize_google.")
+
         try:
-            return str(
-                recognizer.recognize_google(audio_data, language=clean_text(speech_language) or "pt-BR") or ""
-            ).strip()
+            return str(recognize_google(audio_data, language=clean_text(speech_language) or "pt-BR") or "").strip()
         except sr.UnknownValueError:
             return ""
         except sr.RequestError as error:
@@ -2584,6 +3587,9 @@ def transcribe_with_gemini(uploaded_file: Any) -> str:
     if not audio_bytes:
         return ""
 
+    transcription_config = types.GenerateContentConfig()
+    transcription_config.temperature = 0.1
+    transcription_config.response_mime_type = "text/plain"
     response = client.models.generate_content(
         model=GEMINI_AUDIO_MODEL,
         contents=[
@@ -2593,10 +3599,7 @@ def transcribe_with_gemini(uploaded_file: Any) -> str:
                 mime_type=mime_type,
             ),
         ],
-        config=types.GenerateContentConfig(
-            temperature=0.1,
-            response_mime_type="text/plain",
-        ),
+        config=transcription_config,
     )
     transcript_text = str(getattr(response, "text", "") or "").strip()
     if transcript_text.upper() == NO_SPEECH_SENTINEL:
@@ -2821,6 +3824,9 @@ def resolve_edge_tts_voice(locale_code: str) -> str:
 
 
 async def _synthesize_with_edge_tts_async(text: str, voice_name: str) -> bytes:
+    if edge_tts is None:
+        raise ValueError("edge-tts nao instalado no backend.")
+
     communicate = edge_tts.Communicate(
         text=text,
         voice=voice_name,
@@ -2830,8 +3836,10 @@ async def _synthesize_with_edge_tts_async(text: str, voice_name: str) -> bytes:
     )
     audio_chunks: list[bytes] = []
     async for chunk in communicate.stream():
-        if chunk["type"] == "audio":
-            audio_chunks.append(chunk["data"])
+        if chunk.get("type") == "audio":
+            chunk_data = chunk.get("data")
+            if isinstance(chunk_data, (bytes, bytearray)):
+                audio_chunks.append(bytes(chunk_data))
     return b"".join(audio_chunks)
 
 
@@ -2853,19 +3861,19 @@ def synthesize_with_edge_tts(text: str, locale_code: str = "pt-BR") -> bytes:
 def synthesize_with_gemini(text: str, locale_code: str = "pt-BR") -> bytes:
     client = get_gemini_client()
     prompt = build_gemini_tts_prompt(text, locale_code=locale_code)
+    prebuilt_voice = types.PrebuiltVoiceConfig()
+    prebuilt_voice.voice_name = GEMINI_TTS_VOICE
+    voice_config = types.VoiceConfig()
+    voice_config.prebuilt_voice_config = prebuilt_voice
+    speech_config = types.SpeechConfig()
+    speech_config.voice_config = voice_config
+    tts_config = types.GenerateContentConfig()
+    tts_config.response_modalities = ["AUDIO"]
+    tts_config.speech_config = speech_config
     response = client.models.generate_content(
         model=GEMINI_TTS_MODEL,
         contents=prompt,
-        config=types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name=GEMINI_TTS_VOICE,
-                    )
-                )
-            ),
-        ),
+        config=tts_config,
     )
     pcm_audio = extract_gemini_audio_bytes(response)
     if not pcm_audio:
@@ -2920,7 +3928,7 @@ def generate_response(
     history: list[dict[str, str]],
     payload: dict[str, Any],
     client_context: dict[str, Any] | None = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, dict[str, Any] | None]:
     response_locale = resolve_response_locale(client_context, payload.get("locale"))
     effective_system_prompt = build_effective_system_prompt(response_locale)
     runtime_context = build_runtime_context(
@@ -2928,16 +3936,38 @@ def generate_response(
         client_context=client_context,
         locale_code=response_locale,
     )
+    if is_music_stop_request_candidate(message):
+        return (
+            build_music_stop_response_text(response_locale),
+            "music_stop",
+            build_music_stop_payload(),
+        )
+
     effective_message = build_augmented_message(message, runtime_context)
+    music_result = resolve_music_playback(message, history, locale_code=response_locale)
+    if music_result and music_result.get("handled"):
+        return (
+            str(music_result.get("response_text") or ""),
+            str(music_result.get("provider_used") or "music"),
+            music_result.get("music") if isinstance(music_result.get("music"), dict) else None,
+        )
 
     if provider == "llama":
-        return ask_llama(effective_message, history, payload, system_prompt=effective_system_prompt), "llama"
+        return (
+            ask_llama(effective_message, history, payload, system_prompt=effective_system_prompt),
+            "llama",
+            None,
+        )
 
     if provider == "openai":
-        return ask_openai(effective_message, history, payload, system_prompt=effective_system_prompt), "openai"
+        return (
+            ask_openai(effective_message, history, payload, system_prompt=effective_system_prompt),
+            "openai",
+            None,
+        )
 
     try:
-        return ask_gemini(effective_message, history, system_prompt=effective_system_prompt), "gemini"
+        return ask_gemini(effective_message, history, system_prompt=effective_system_prompt), "gemini", None
     except Exception as gemini_error:
         print(f"Falha no provider Gemini: {gemini_error}")
 
@@ -2952,6 +3982,7 @@ def generate_response(
                         system_prompt=effective_system_prompt,
                     ),
                     "llama_fallback",
+                    None,
                 )
             except Exception as llama_error:
                 print(f"Falha no fallback Llama: {llama_error}")
@@ -2967,6 +3998,7 @@ def generate_response(
                         system_prompt=effective_system_prompt,
                     ),
                     "openai_fallback",
+                    None,
                 )
             except Exception as openai_error:
                 print(f"Falha no fallback OpenAI: {openai_error}")
@@ -2987,7 +4019,7 @@ def generate_response(
                     "Estoy temporalmente en modo de resiliencia. "
                     "Aun puedo ayudarte con enfoque, organizacion y orientacion del producto mientras la IA principal se recupera."
                 )
-            return fallback_text, "local_fallback"
+            return fallback_text, "local_fallback", None
 
         raise gemini_error
 
@@ -3074,7 +4106,7 @@ def health() -> tuple[str, int]:
 
 
 @app.get("/api/health")
-def api_health() -> Response:
+def api_health() -> ResponseReturnValue:
     knowledge_entries = load_knowledge_entries()
     connectors = load_api_connectors()
     return jsonify(
@@ -3085,6 +4117,10 @@ def api_health() -> Response:
                 "/api/chat",
                 "/api/transcribe",
                 "/api/tts",
+                "/api/music/status",
+                "/api/music/next",
+                "/api/music/spotify/login",
+                "/api/music/spotify/callback",
                 "/api/brain/status",
                 "/api/brain/knowledge",
                 "/api/brain/connectors",
@@ -3100,6 +4136,11 @@ def api_health() -> Response:
                 "ffmpeg": ffmpeg_available(),
                 "transkriptor": transkriptor_enabled(),
                 "home_assistant": home_assistant_enabled(),
+                "spotify": spotify_configured(),
+                "spotify_oauth": spotify_oauth_configured(),
+                "spotify_authenticated": spotify_user_authenticated(),
+                "youtube": youtube_configured(),
+                "music_search": music_search_configured(),
             },
             "brain": {
                 "knowledge_count": len(knowledge_entries),
@@ -3111,7 +4152,7 @@ def api_health() -> Response:
 
 
 @app.get("/api/brain/status")
-def brain_status() -> Response:
+def brain_status() -> ResponseReturnValue:
     entries = load_knowledge_entries()
     connector_summary = connector_training_summary()
     return jsonify(
@@ -3127,12 +4168,12 @@ def brain_status() -> Response:
 
 
 @app.get("/api/brain/knowledge")
-def list_knowledge_entries() -> Response:
+def list_knowledge_entries() -> ResponseReturnValue:
     return jsonify({"success": True, "entries": load_knowledge_entries()})
 
 
 @app.post("/api/brain/knowledge")
-def create_knowledge_entry() -> Response:
+def create_knowledge_entry() -> ResponseReturnValue:
     payload = request.get_json(silent=True) or {}
     title = clean_text(payload.get("title"))
     content = clean_text(payload.get("content"))
@@ -3157,12 +4198,12 @@ def create_knowledge_entry() -> Response:
 
 
 @app.get("/api/brain/connectors")
-def list_connectors() -> Response:
+def list_connectors() -> ResponseReturnValue:
     return jsonify({"success": True, "connectors": load_api_connectors()})
 
 
 @app.post("/api/brain/connectors")
-def create_connector() -> Response:
+def create_connector() -> ResponseReturnValue:
     payload = request.get_json(silent=True) or {}
     connector_id = clean_text(payload.get("id"))
     name = clean_text(payload.get("name"))
@@ -3195,7 +4236,7 @@ def create_connector() -> Response:
 
 
 @app.post("/api/brain/connectors/invoke")
-def invoke_connector_route() -> Response:
+def invoke_connector_route() -> ResponseReturnValue:
     payload = request.get_json(silent=True) or {}
     connector_id = clean_text(payload.get("connector_id"))
     query = clean_text(payload.get("query"))
@@ -3216,6 +4257,204 @@ def invoke_connector_route() -> Response:
         return jsonify({"success": False, "error": str(error)}), 500
 
 
+@app.get("/api/music/status")
+def music_status() -> ResponseReturnValue:
+    login_url = ""
+    if spotify_oauth_configured():
+        login_url = request.host_url.rstrip("/") + "/api/music/spotify/login"
+
+    return jsonify(
+        {
+            "success": True,
+            "configured": {
+                "spotify": spotify_configured(),
+                "spotify_oauth": spotify_oauth_configured(),
+                "youtube": youtube_configured(),
+                "music_search": music_search_configured(),
+            },
+            "spotify": {
+                "authenticated": spotify_user_authenticated(),
+                "scope": str(SPOTIFY_USER_TOKEN_CACHE.get("scope") or "").strip(),
+                "login_url": login_url,
+                "redirect_uri": SPOTIFY_REDIRECT_URI,
+            },
+        }
+    )
+
+
+@app.post("/api/music/next")
+def next_music_track() -> ResponseReturnValue:
+    if not music_search_configured():
+        return jsonify(
+            {
+                "success": False,
+                "error": "A busca musical nao esta configurada no backend.",
+            }
+        ), 503
+
+    payload = request.get_json(silent=True) or {}
+    locale_code = resolve_response_locale(None, payload.get("locale"))
+    current_video_id = clean_text(payload.get("video_id"))
+    search_query = normalize_music_search_query(clean_text(payload.get("search_query")))
+    title = clean_text(payload.get("title"))
+    artist = clean_text(payload.get("artist"))
+    exclude_video_ids = normalize_music_video_id_list(payload.get("exclude_video_ids"))
+
+    if not search_query:
+        search_query = normalize_music_search_query(" ".join(part for part in [title, artist] if part).strip())
+
+    if not current_video_id and not search_query:
+        return jsonify(
+            {
+                "success": False,
+                "error": "video_id ou search_query e obrigatorio.",
+            }
+        ), 400
+
+    next_video = resolve_next_music_track(
+        current_video_id=current_video_id,
+        search_query=search_query,
+        locale_code=locale_code,
+        exclude_video_ids=exclude_video_ids,
+    )
+    if not next_video:
+        return jsonify(
+            {
+                "success": True,
+                "music": None,
+            }
+        )
+
+    return jsonify(
+        {
+            "success": True,
+            "music": build_music_payload(
+                search_query,
+                next_video,
+                fallback_artist=artist,
+                radio_mode=True,
+            ),
+        }
+    )
+
+
+@app.get("/api/music/spotify/login")
+def spotify_login() -> ResponseReturnValue:
+    if not spotify_oauth_configured():
+        return jsonify({"success": False, "error": "Spotify OAuth nao configurado no ambiente."}), 500
+
+    state = uuid.uuid4().hex
+    next_url = str(request.args.get("next") or SPOTIFY_POST_AUTH_REDIRECT or "").strip()
+    scope = str(request.args.get("scope") or SPOTIFY_SCOPES or "").strip()
+    show_dialog = str(request.args.get("show_dialog") or "true").strip().lower() in {"1", "true", "yes"}
+    SPOTIFY_OAUTH_STATE_CACHE[state] = {
+        "next_url": next_url,
+        "created_at": time.time(),
+    }
+
+    authorize_url = (
+        f"{SPOTIFY_ACCOUNTS_BASE_URL}/authorize?"
+        + urlencode(
+            {
+                "client_id": SPOTIFY_CLIENT_ID,
+                "response_type": "code",
+                "redirect_uri": SPOTIFY_REDIRECT_URI,
+                "scope": scope,
+                "state": state,
+                "show_dialog": "true" if show_dialog else "false",
+            }
+        )
+    )
+
+    if str(request.args.get("mode") or "").strip().lower() == "json":
+        return jsonify({"success": True, "authorize_url": authorize_url})
+    return redirect(authorize_url, code=302)
+
+
+@app.get("/api/music/spotify/callback")
+def spotify_callback() -> ResponseReturnValue:
+    error = str(request.args.get("error") or "").strip()
+    state = str(request.args.get("state") or "").strip()
+    code = str(request.args.get("code") or "").strip()
+    state_entry = SPOTIFY_OAUTH_STATE_CACHE.pop(state, None) if state else None
+
+    if error:
+        return Response(
+            f"<html><body><h2>Spotify OAuth falhou</h2><p>{error}</p></body></html>",
+            mimetype="text/html",
+            status=400,
+        )
+
+    if not code:
+        return Response(
+            "<html><body><h2>Codigo do Spotify ausente.</h2></body></html>",
+            mimetype="text/html",
+            status=400,
+        )
+
+    if not spotify_oauth_configured():
+        return Response(
+            "<html><body><h2>Spotify OAuth nao configurado no ambiente.</h2></body></html>",
+            mimetype="text/html",
+            status=500,
+        )
+
+    if state and state_entry is None:
+        return Response(
+            "<html><body><h2>Estado do Spotify invalido ou expirado.</h2></body></html>",
+            mimetype="text/html",
+            status=400,
+        )
+
+    try:
+        payload = request_spotify_token(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": SPOTIFY_REDIRECT_URI,
+            }
+        )
+        access_token = str(payload.get("access_token") or "").strip()
+        refresh_token = str(payload.get("refresh_token") or "").strip()
+        expires_in = int(payload.get("expires_in") or 3600)
+        token_type = str(payload.get("token_type") or "Bearer").strip() or "Bearer"
+        scope = str(payload.get("scope") or SPOTIFY_SCOPES or "").strip()
+        if not access_token:
+            raise RuntimeError("Spotify nao retornou access token de usuario.")
+
+        SPOTIFY_USER_TOKEN_CACHE["access_token"] = access_token
+        SPOTIFY_USER_TOKEN_CACHE["refresh_token"] = refresh_token
+        SPOTIFY_USER_TOKEN_CACHE["expires_at"] = time.time() + max(expires_in - 30, 30)
+        SPOTIFY_USER_TOKEN_CACHE["scope"] = scope
+        SPOTIFY_USER_TOKEN_CACHE["token_type"] = token_type
+
+        next_url = str((state_entry or {}).get("next_url") or SPOTIFY_POST_AUTH_REDIRECT or "").strip()
+        if next_url:
+            separator = "&" if "?" in next_url else "?"
+            return redirect(f"{next_url}{separator}spotify=connected", code=302)
+
+        return Response(
+            "<html><body><h2>Spotify conectado com sucesso.</h2><p>Voce ja pode fechar esta janela e voltar para a Aura.</p></body></html>",
+            mimetype="text/html",
+        )
+    except Exception as callback_error:
+        return Response(
+            f"<html><body><h2>Falha ao concluir autenticacao com Spotify.</h2><p>{clean_text(callback_error)}</p></body></html>",
+            mimetype="text/html",
+            status=500,
+        )
+
+
+@app.post("/api/music/spotify/logout")
+def spotify_logout() -> ResponseReturnValue:
+    SPOTIFY_USER_TOKEN_CACHE["access_token"] = ""
+    SPOTIFY_USER_TOKEN_CACHE["refresh_token"] = ""
+    SPOTIFY_USER_TOKEN_CACHE["expires_at"] = 0.0
+    SPOTIFY_USER_TOKEN_CACHE["scope"] = ""
+    SPOTIFY_USER_TOKEN_CACHE["token_type"] = "Bearer"
+    return jsonify({"success": True})
+
+
 @app.post("/api/chat")
 def chat():
     provider = DEFAULT_PROVIDER
@@ -3226,6 +4465,10 @@ def chat():
         history = normalize_history(payload.get("history", []))
         client_context = normalize_client_context(payload.get("client_context"))
 
+        recaptcha_error = verify_recaptcha_or_response("chat", payload.get("recaptcha_token") or payload.get("recaptchaToken"))
+        if recaptcha_error is not None:
+            return recaptcha_error
+
         if not message:
             return jsonify({"success": False, "error": "Mensagem e obrigatoria"}), 400
 
@@ -3235,7 +4478,7 @@ def chat():
                 400,
             )
 
-        response_text, provider_used = generate_response(
+        response_text, provider_used, music_payload = generate_response(
             provider,
             message,
             history,
@@ -3249,6 +4492,7 @@ def chat():
                 "provider": provider,
                 "provider_used": provider_used,
                 "response": response_text,
+                "music": music_payload,
             }
         )
     except ValueError as error:
@@ -3263,7 +4507,7 @@ def chat():
 
 
 @app.get("/api/chat")
-def chat_info() -> Response:
+def chat_info() -> ResponseReturnValue:
     return jsonify(
         {
             "success": True,
@@ -3283,6 +4527,13 @@ def transcribe():
         audio_file = request.files.get("audio")
         provider = str(request.form.get("provider", DEFAULT_PROVIDER)).strip().lower()
         locale_code = normalize_locale_code(request.form.get("locale", "pt-BR"))
+
+        recaptcha_error = verify_recaptcha_or_response(
+            "transcribe",
+            request.form.get("recaptcha_token") or request.form.get("recaptchaToken"),
+        )
+        if recaptcha_error is not None:
+            return recaptcha_error
 
         if audio_file is None or not getattr(audio_file, "filename", ""):
             return jsonify({"success": False, "error": "Arquivo de audio e obrigatorio."}), 400
@@ -3324,7 +4575,7 @@ def transcribe():
 
 
 @app.get("/api/transcribe")
-def transcribe_info() -> Response:
+def transcribe_info() -> ResponseReturnValue:
     return jsonify(
         {
             "success": True,
@@ -3346,6 +4597,10 @@ def tts():
         text = clean_text(payload.get("text"))
         provider = str(payload.get("provider", DEFAULT_PROVIDER)).strip().lower()
         locale_code = normalize_locale_code(payload.get("locale", "pt-BR"))
+
+        recaptcha_error = verify_recaptcha_or_response("tts", payload.get("recaptcha_token") or payload.get("recaptchaToken"))
+        if recaptcha_error is not None:
+            return recaptcha_error
 
         if not text:
             return jsonify({"success": False, "error": "Texto e obrigatorio"}), 400
@@ -3411,7 +4666,7 @@ def tts():
 
 
 @app.get("/api/tts")
-def tts_info() -> Response:
+def tts_info() -> ResponseReturnValue:
     return jsonify(
         {
             "success": True,
@@ -3432,4 +4687,8 @@ if __name__ == "__main__":
     else:
         print("waitress nao encontrado. Instale waitress para remover o warning do servidor Flask.")
         app.run(host="0.0.0.0", port=PORT, debug=False)
+
+
+
+
 

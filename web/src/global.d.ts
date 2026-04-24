@@ -43,4 +43,6 @@ interface Grecaptcha {
 
 interface Window {
   grecaptcha?: Grecaptcha;
+  onYouTubeIframeAPIReady?: () => void;
+  YT?: any;
 }

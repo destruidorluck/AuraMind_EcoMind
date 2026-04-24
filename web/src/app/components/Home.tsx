@@ -28,6 +28,7 @@ import {
   cleanVoiceText,
   processCapturedVoiceInput,
 } from "../services/voiceCapture";
+import { dispatchAuraMusicPlay, dispatchAuraMusicStop } from "../services/auraMusic";
 import { getAuraVisualState, resolveAuraStage } from "../services/auraVisualState";
 
 type Message = {
@@ -397,7 +398,17 @@ export function Home() {
         ),
       );
       setMessages((previous) => [...previous, { role: "assistant", content: result.text }]);
-      void speakAssistantResponse(result.text);
+      if (result.music) {
+        if (result.music.action === "stop") {
+          dispatchAuraMusicStop();
+          void speakAssistantResponse(result.text);
+        } else {
+          stopPlayback();
+          dispatchAuraMusicPlay(result.music);
+        }
+      } else {
+        void speakAssistantResponse(result.text);
+      }
     } catch (error) {
       const details = error instanceof Error ? error.message : "Falha ao responder.";
       if (isAuraConnectionError(details)) {

@@ -67,7 +67,7 @@ Navegue até a pasta específica do servidor Python:
 
 Bash
 # Entre na pasta do backend
-cd AuraMind_Backend/aura-backend
+cd server
 
 # Instale as dependências
 pip install -r requirements.txt
