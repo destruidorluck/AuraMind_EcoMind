@@ -32,13 +32,20 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
-interface GrecaptchaExecuteOptions {
-  action: string;
+interface Grecaptcha {
+  render(container: string | HTMLElement, parameters: GrecaptchaRenderParameters): number;
+  reset(optWidgetId?: number): void;
+  getResponse(optWidgetId?: number): string;
 }
 
-interface Grecaptcha {
-  ready(callback: () => void): void;
-  execute(siteKey: string, options: GrecaptchaExecuteOptions): Promise<string>;
+interface GrecaptchaRenderParameters {
+  sitekey: string;
+  theme?: "light" | "dark";
+  size?: "normal" | "compact";
+  callback?: (token: string) => void;
+  "expired-callback"?: () => void;
+  "error-callback"?: () => void;
+  hl?: string;
 }
 
 interface Window {

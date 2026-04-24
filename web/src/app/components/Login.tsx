@@ -1,5 +1,5 @@
 import { Link, Navigate, useNavigate } from "react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -18,7 +18,7 @@ import AppleIcon from "@mui/icons-material/Apple";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
-import { executeRecaptcha, hasRecaptchaSiteKey } from "../services/recaptcha";
+import { getRecaptchaSiteKey, hasRecaptchaSiteKey, loadRecaptchaClient } from "../services/recaptcha";
 
 type Feedback = {
   type: "success" | "error";
@@ -91,6 +91,8 @@ export function Login() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRecoveringPassword, setIsRecoveringPassword] = useState(false);
   const [phoneCodeSentTo, setPhoneCodeSentTo] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaError, setCaptchaError] = useState("");
   const [formData, setFormData] = useState({
     email: "",
     password: "",
@@ -105,16 +107,100 @@ export function Login() {
     terms?: string;
   }>({});
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const recaptchaContainerRef = useRef<HTMLDivElement | null>(null);
+  const recaptchaWidgetIdRef = useRef<number | null>(null);
 
   const resetFlowFeedback = () => {
     setErrors({});
     setFeedback(null);
   };
 
+  const resetCaptchaWidget = () => {
+    if (recaptchaWidgetIdRef.current !== null && window.grecaptcha) {
+      window.grecaptcha.reset(recaptchaWidgetIdRef.current);
+    }
+    setCaptchaToken("");
+  };
+
+  useEffect(() => {
+    if (!hasRecaptchaSiteKey || authMethod !== "email") {
+      return;
+    }
+
+    let isCancelled = false;
+
+    const setupRecaptcha = async () => {
+      try {
+        const grecaptcha = await loadRecaptchaClient();
+
+        if (isCancelled || !recaptchaContainerRef.current) {
+          return;
+        }
+
+        if (recaptchaWidgetIdRef.current !== null) {
+          return;
+        }
+
+        recaptchaWidgetIdRef.current = grecaptcha.render(recaptchaContainerRef.current, {
+          sitekey: getRecaptchaSiteKey(),
+          theme: isDarkMode ? "dark" : "light",
+          callback: (token) => {
+            setCaptchaToken(token);
+            setCaptchaError("");
+          },
+          "expired-callback": () => {
+            setCaptchaToken("");
+            setCaptchaError(
+              tr(
+                "A verificacao expirou. Marque o reCAPTCHA novamente.",
+                "Verification expired. Please check reCAPTCHA again.",
+                "La verificacion expiro. Marca reCAPTCHA de nuevo.",
+              ),
+            );
+          },
+          "error-callback": () => {
+            setCaptchaToken("");
+            setCaptchaError(
+              tr(
+                "Falha ao carregar o reCAPTCHA. Atualize a pagina e tente novamente.",
+                "Failed to load reCAPTCHA. Refresh the page and try again.",
+                "Error al cargar reCAPTCHA. Actualiza la pagina e intenta de nuevo.",
+              ),
+            );
+          },
+        });
+      } catch {
+        if (isCancelled) {
+          return;
+        }
+
+        setCaptchaError(
+          tr(
+            "Nao foi possivel carregar o reCAPTCHA agora.",
+            "Could not load reCAPTCHA right now.",
+            "No se pudo cargar reCAPTCHA ahora.",
+          ),
+        );
+      }
+    };
+
+    void setupRecaptcha();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [authMethod, isDarkMode, locale]);
+
   const handleMethodChange = (nextMethod: AuthMethod) => {
     setAuthMethod(nextMethod);
     setPhoneCodeSentTo("");
     setFormData((previous) => ({ ...previous, otp: "" }));
+    setCaptchaError("");
+    resetCaptchaWidget();
+    if (recaptchaContainerRef.current) {
+      recaptchaContainerRef.current.innerHTML = "";
+    }
+    recaptchaWidgetIdRef.current = null;
     resetFlowFeedback();
   };
 
@@ -199,14 +285,6 @@ export function Login() {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const requestRecaptchaToken = async (action: "login" | "password_recovery") => {
-    if (!hasRecaptchaSiteKey) {
-      return "";
-    }
-
-    return executeRecaptcha(action);
-  };
-
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
@@ -223,11 +301,25 @@ export function Login() {
         return;
       }
 
+      if (hasRecaptchaSiteKey && !captchaToken) {
+        const message = tr(
+          "Confirme que voce nao e um robo antes de entrar.",
+          "Confirm you are not a robot before signing in.",
+          "Confirma que no eres un robot antes de entrar.",
+        );
+        setCaptchaError(message);
+        setFeedback({ type: "error", message });
+        return;
+      }
+
       setIsSubmitting(true);
 
       try {
-        const captchaToken = await requestRecaptchaToken("login");
-        const user = await loginWithEmail(formData.email.trim().toLowerCase(), formData.password, captchaToken);
+        const user = await loginWithEmail(
+          formData.email.trim().toLowerCase(),
+          formData.password,
+          captchaToken || undefined,
+        );
         setFeedback({
           type: "success",
           message: tr(
@@ -245,6 +337,7 @@ export function Login() {
         setFeedback({ type: "error", message });
       } finally {
         setIsSubmitting(false);
+        resetCaptchaWidget();
       }
 
       return;
@@ -357,8 +450,18 @@ export function Login() {
     setFeedback(null);
 
     try {
-      const captchaToken = await requestRecaptchaToken("password_recovery");
-      await requestPasswordRecovery(normalizedEmail, captchaToken);
+      if (hasRecaptchaSiteKey && !captchaToken) {
+        const message = tr(
+          "Confirme que voce nao e um robo antes de recuperar a senha.",
+          "Confirm you are not a robot before recovering your password.",
+          "Confirma que no eres un robot antes de recuperar tu contrasena.",
+        );
+        setCaptchaError(message);
+        setFeedback({ type: "error", message });
+        return;
+      }
+
+      await requestPasswordRecovery(normalizedEmail, captchaToken || undefined);
       setFeedback({
         type: "success",
         message: tr(
@@ -379,6 +482,7 @@ export function Login() {
       setFeedback({ type: "error", message });
     } finally {
       setIsRecoveringPassword(false);
+      resetCaptchaWidget();
     }
   };
 
@@ -624,6 +728,22 @@ export function Login() {
                 </div>
                 {errors.password && <p className="mt-1 text-xs text-rose-500">{errors.password}</p>}
               </div>
+
+              {hasRecaptchaSiteKey && (
+                <div>
+                  <label className={`block text-sm font-medium mb-2 ${isDarkMode ? "text-gray-300" : "text-slate-700"}`}>
+                    {tr("Verificacao de seguranca", "Security verification", "Verificacion de seguridad")}
+                  </label>
+                  <div
+                    className={`rounded-xl border p-3 ${
+                      isDarkMode ? "border-gray-600 bg-gray-700" : "border-blue-100 bg-white"
+                    }`}
+                  >
+                    <div ref={recaptchaContainerRef} className="flex items-center justify-center min-h-[78px]" />
+                  </div>
+                  {captchaError && <p className="mt-1 text-xs text-rose-500">{captchaError}</p>}
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -785,19 +905,6 @@ export function Login() {
               tr("Receber codigo por SMS", "Receive SMS code", "Recibir codigo por SMS")
             )}
           </button>
-          {hasRecaptchaSiteKey && (
-            <p className={`text-center text-[11px] leading-relaxed mt-3 ${isDarkMode ? "text-gray-500" : "text-slate-500"}`}>
-              {tr("Protegido por reCAPTCHA v3.", "Protected by reCAPTCHA v3.", "Protegido por reCAPTCHA v3.")}{" "}
-              <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" className="underline">
-                {tr("Privacidade", "Privacy", "Privacidad")}
-              </a>{" "}
-              {tr("e", "and", "y")}{" "}
-              <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer" className="underline">
-                {tr("Termos", "Terms", "Terminos")}
-              </a>
-              .
-            </p>
-          )}
         </form>
 
         <div className="mt-6">

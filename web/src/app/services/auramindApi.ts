@@ -1,6 +1,4 @@
-﻿import { executeRecaptcha, hasRecaptchaSiteKey } from "./recaptcha";
-
-export type AuraRole = "user" | "assistant";
+﻿export type AuraRole = "user" | "assistant";
 export type AuraProvider = "gemini" | "llama";
 export type AuraMusicAction = "play" | "stop";
 
@@ -172,26 +170,6 @@ const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
 const normalizeErrorMessage = (value: unknown) => String(value || "").replace(/\s+/g, " ").trim();
 export const normalizeAuraProvider = (value: unknown): AuraProvider =>
   String(value || "").trim().toLowerCase() === "llama" ? "llama" : "gemini";
-
-const buildRecaptchaErrorMessage = (value: unknown) => {
-  const details = normalizeErrorMessage(value);
-  if (!details) {
-    return "A validacao de seguranca falhou. Atualize a pagina e tente novamente.";
-  }
-  return `A validacao de seguranca falhou. ${details}`;
-};
-
-const issueRecaptchaToken = async (action: "chat" | "transcribe" | "tts") => {
-  if (!hasRecaptchaSiteKey) {
-    return "";
-  }
-
-  try {
-    return await executeRecaptcha(action);
-  } catch (error) {
-    throw new Error(buildRecaptchaErrorMessage(error instanceof Error ? error.message : error));
-  }
-};
 
 const normalizeAuraMusicPayload = (payload: AuraMusicResponsePayload | null | undefined): AuraMusicPayload | null => {
   const action = String(payload?.action || "play").trim().toLowerCase() === "stop" ? "stop" : "play";
@@ -764,10 +742,8 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
 
   for (const baseUrl of candidates) {
     const endpoint = buildEndpointUrl(baseUrl, "/api/chat");
-    const recaptchaToken = await issueRecaptchaToken("chat");
 
     try {
-      const requestPayload = recaptchaToken ? { ...payload, recaptcha_token: recaptchaToken } : payload;
       const response = await fetchWithTimeout(
         endpoint,
         {
@@ -775,7 +751,7 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(requestPayload),
+          body: JSON.stringify(payload),
         },
         REQUEST_TIMEOUT_MS,
       );
@@ -842,7 +818,7 @@ export async function requestNextAuraMusicTrack(request: AuraNextMusicRequest): 
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(requestPayload),
+          body: JSON.stringify(payload),
         },
         MUSIC_NEXT_TIMEOUT_MS,
       );
@@ -883,13 +859,9 @@ export async function transcribeAuraAudio(
     const endpoint = buildEndpointUrl(baseUrl, "/api/transcribe");
     for (const requestedProvider of TRANSCRIBE_PROVIDER_PLAN) {
       const formData = new FormData();
-      const recaptchaToken = await issueRecaptchaToken("transcribe");
       formData.append("audio", audioBlob, fileName);
       formData.append("provider", requestedProvider);
       formData.append("locale", locale);
-      if (recaptchaToken) {
-        formData.append("recaptcha_token", recaptchaToken);
-      }
 
       try {
         const response = await fetchWithTimeout(
@@ -962,19 +934,8 @@ export async function synthesizeAuraSpeech(
 
   for (const baseUrl of candidates) {
     const endpoint = buildEndpointUrl(baseUrl, "/api/tts");
-    const recaptchaToken = await issueRecaptchaToken("tts");
 
     try {
-      const requestPayload: Record<string, unknown> = {
-        text: normalizedText,
-        provider: "gemini",
-        locale,
-      };
-
-      if (recaptchaToken) {
-        requestPayload.recaptcha_token = recaptchaToken;
-      }
-
       const response = await fetchWithTimeout(
         endpoint,
         {
@@ -982,7 +943,11 @@ export async function synthesizeAuraSpeech(
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(requestPayload),
+          body: JSON.stringify({
+            text: normalizedText,
+            provider: "gemini",
+            locale,
+          }),
         },
         REQUEST_TIMEOUT_MS,
       );
@@ -1014,6 +979,7 @@ export async function synthesizeAuraSpeech(
 
   throw new Error(buildBackendErrorMessage("Nao foi possivel gerar a resposta em voz agora.", errors));
 }
+
 
 
 

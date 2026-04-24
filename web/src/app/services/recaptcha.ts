@@ -1,6 +1,5 @@
-const RECAPTCHA_SCRIPT_ID = "google-recaptcha-v3";
+const RECAPTCHA_SCRIPT_ID = "google-recaptcha-v2";
 const RECAPTCHA_API_URL = "https://www.google.com/recaptcha/api.js";
-
 const recaptchaSiteKey = (import.meta.env.VITE_RECAPTCHA_SITE_KEY || "").trim();
 
 let recaptchaClientPromise: Promise<Grecaptcha> | null = null;
@@ -11,17 +10,15 @@ function createRecaptchaError(message: string) {
 
 export const hasRecaptchaSiteKey = recaptchaSiteKey.length > 0;
 
+export const getRecaptchaSiteKey = () => recaptchaSiteKey;
+
 export function loadRecaptchaClient(): Promise<Grecaptcha> {
   if (!hasRecaptchaSiteKey) {
-    return Promise.reject(
-      createRecaptchaError("A validacao de seguranca nao esta disponivel no momento."),
-    );
+    return Promise.reject(createRecaptchaError("A validacao de seguranca nao esta disponivel no momento."));
   }
 
   if (window.grecaptcha) {
-    return new Promise((resolve) => {
-      window.grecaptcha!.ready(() => resolve(window.grecaptcha!));
-    });
+    return Promise.resolve(window.grecaptcha);
   }
 
   if (recaptchaClientPromise) {
@@ -42,15 +39,10 @@ export function loadRecaptchaClient(): Promise<Grecaptcha> {
         return;
       }
 
-      window.grecaptcha.ready(() => resolve(window.grecaptcha!));
+      resolve(window.grecaptcha);
     };
 
     if (existingScript) {
-      if (existingScript.dataset.loaded === "true") {
-        finalizeLoad();
-        return;
-      }
-
       existingScript.addEventListener("load", finalizeLoad, { once: true });
       existingScript.addEventListener(
         "error",
@@ -64,20 +56,11 @@ export function loadRecaptchaClient(): Promise<Grecaptcha> {
     script.id = RECAPTCHA_SCRIPT_ID;
     script.async = true;
     script.defer = true;
-    script.src = `${RECAPTCHA_API_URL}?trustedtypes=true&render=${encodeURIComponent(recaptchaSiteKey)}`;
-    script.onload = () => {
-      script.dataset.loaded = "true";
-      finalizeLoad();
-    };
+    script.src = `${RECAPTCHA_API_URL}?render=explicit`;
+    script.onload = finalizeLoad;
     script.onerror = () => rejectWith("Nao foi possivel carregar o script do reCAPTCHA.");
-
     document.head.appendChild(script);
   });
 
   return recaptchaClientPromise;
-}
-
-export async function executeRecaptcha(action: string): Promise<string> {
-  const grecaptcha = await loadRecaptchaClient();
-  return grecaptcha.execute(recaptchaSiteKey, { action });
 }

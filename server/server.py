@@ -65,13 +65,6 @@ CORS(app)
 
 PORT = int(os.getenv("PORT", "3002"))
 DEFAULT_PROVIDER = os.getenv("AI_PROVIDER", "gemini").strip().lower()
-RECAPTCHA_SECRET_KEY = os.getenv("RECAPTCHA_SECRET_KEY", "").strip()
-try:
-    _recaptcha_min_score_raw = float(os.getenv("RECAPTCHA_MIN_SCORE", "0.5") or "0.5")
-except ValueError:
-    _recaptcha_min_score_raw = 0.5
-RECAPTCHA_MIN_SCORE = min(1.0, max(0.0, _recaptcha_min_score_raw))
-RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 GEMINI_AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", "gemini-2.5-flash").strip()
@@ -1422,95 +1415,6 @@ def clean_text(text: Any) -> str:
         .replace("_", "")
         .strip()
     )
-
-
-def verify_recaptcha_or_response(action: str, token: Any) -> ResponseReturnValue | None:
-    if not RECAPTCHA_SECRET_KEY:
-        return None
-
-    recaptcha_token = clean_text(token)
-    if not recaptcha_token:
-        return jsonify({"success": False, "error": "A validacao de seguranca e obrigatoria."}), 400
-
-    remote_ip = str(request.headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
-    if not remote_ip:
-        remote_ip = str(request.remote_addr or "").strip()
-
-    payload = {
-        "secret": RECAPTCHA_SECRET_KEY,
-        "response": recaptcha_token,
-    }
-    if remote_ip:
-        payload["remoteip"] = remote_ip
-
-    try:
-        verify_response = requests.post(RECAPTCHA_VERIFY_URL, data=payload, timeout=10)
-    except Exception as verify_error:
-        return (
-            jsonify(
-                {
-                    "success": False,
-                    "error": "Nao foi possivel validar sua verificacao de seguranca agora.",
-                    "detail": clean_text(verify_error),
-                }
-            ),
-            502,
-        )
-
-    if not verify_response.ok:
-        return (
-            jsonify(
-                {
-                    "success": False,
-                    "error": "Nao foi possivel validar sua verificacao de seguranca agora.",
-                    "detail": f"HTTP {verify_response.status_code} no endpoint do reCAPTCHA.",
-                }
-            ),
-            502,
-        )
-
-    try:
-        verify_payload = verify_response.json() if verify_response.content else {}
-    except ValueError:
-        verify_payload = {}
-    if not isinstance(verify_payload, dict):
-        verify_payload = {}
-
-    if not bool(verify_payload.get("success")):
-        error_codes = verify_payload.get("error-codes")
-        if isinstance(error_codes, list):
-            detail = ", ".join(clean_text(item) for item in error_codes if clean_text(item))
-        else:
-            detail = "token invalido"
-        return jsonify({"success": False, "error": "Falha na validacao de seguranca.", "detail": detail}), 403
-
-    action_received = clean_text(verify_payload.get("action"))
-    if action_received and action_received != action:
-        return (
-            jsonify(
-                {
-                    "success": False,
-                    "error": "Falha na validacao de seguranca.",
-                    "detail": f'Acao esperada "{action}" mas recebida "{action_received}".',
-                }
-            ),
-            403,
-        )
-
-    score = verify_payload.get("score")
-    if isinstance(score, (int, float)) and float(score) < RECAPTCHA_MIN_SCORE:
-        return (
-            jsonify(
-                {
-                    "success": False,
-                    "error": "Falha na validacao de seguranca.",
-                    "detail": f"Score {float(score):.2f} abaixo do minimo {RECAPTCHA_MIN_SCORE:.2f}.",
-                }
-            ),
-            403,
-        )
-
-    return None
 
 
 def normalize_transcribed_text(text: str) -> str:
