@@ -31,6 +31,15 @@ type GeminiTtsAudio = {
   mimeType: string;
 };
 
+type RecaptchaVerifyResponse = {
+  success?: boolean;
+  score?: number;
+  action?: string;
+  hostname?: string;
+  challenge_ts?: string;
+  'error-codes'?: string[];
+};
+
 const app = express();
 const port = Number(process.env.LEGACY_TS_BACKEND_PORT || process.env.PORT || 3002);
 const upload = multer({
@@ -65,6 +74,13 @@ const chatFallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 const audioFallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 const ttsFallbackModels = ['gemini-2.5-flash-preview-tts'];
 const noSpeechSentinel = 'SEM_FALA';
+const recaptchaSecretKey = String(process.env.RECAPTCHA_SECRET_KEY || '').trim();
+const recaptchaMinScoreRaw = Number(process.env.RECAPTCHA_MIN_SCORE || '0.5');
+const recaptchaMinScore = Number.isFinite(recaptchaMinScoreRaw)
+  ? Math.min(1, Math.max(0, recaptchaMinScoreRaw))
+  : 0.5;
+const recaptchaEnabled = recaptchaSecretKey.length > 0;
+const recaptchaVerifyEndpoint = 'https://www.google.com/recaptcha/api/siteverify';
 
 const systemPrompt = `
 Voce e Aura, a assistente de voz da AuraMind.
@@ -121,6 +137,100 @@ const createAppError = (message: string, status = 500, details?: string) => {
     error.details = details;
   }
   return error;
+};
+
+const extractRecaptchaToken = (value: unknown) => String(value || '').trim();
+
+const resolveRequestIp = (req: Request) => {
+  const forwardedFor = req.headers['x-forwarded-for'];
+
+  if (Array.isArray(forwardedFor) && forwardedFor.length > 0) {
+    return String(forwardedFor[0] || '')
+      .split(',', 1)[0]
+      .trim();
+  }
+
+  if (typeof forwardedFor === 'string') {
+    return forwardedFor
+      .split(',', 1)[0]
+      .trim();
+  }
+
+  return String(req.ip || '').trim();
+};
+
+const verifyRecaptchaToken = async ({
+  action,
+  remoteIp,
+  token,
+}: {
+  action: 'chat' | 'transcribe' | 'tts';
+  remoteIp: string;
+  token: string;
+}) => {
+  if (!recaptchaEnabled) {
+    return;
+  }
+
+  if (!token) {
+    throw createAppError('A validacao de seguranca e obrigatoria.', 400);
+  }
+
+  const payload = new URLSearchParams();
+  payload.set('secret', recaptchaSecretKey);
+  payload.set('response', token);
+  if (remoteIp) {
+    payload.set('remoteip', remoteIp);
+  }
+
+  let verifyResponse: globalThis.Response;
+  try {
+    verifyResponse = await fetch(recaptchaVerifyEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: payload.toString(),
+    });
+  } catch (error) {
+    throw createAppError(
+      'Nao foi possivel validar sua verificacao de seguranca agora.',
+      502,
+      error instanceof Error ? error.message : 'Falha de rede no reCAPTCHA.',
+    );
+  }
+
+  if (!verifyResponse.ok) {
+    throw createAppError(
+      'Nao foi possivel validar sua verificacao de seguranca agora.',
+      502,
+      `HTTP ${verifyResponse.status} no endpoint do reCAPTCHA.`,
+    );
+  }
+
+  const verifyResult = (await verifyResponse.json().catch(() => null)) as RecaptchaVerifyResponse | null;
+  if (!verifyResult?.success) {
+    const reason = Array.isArray(verifyResult?.['error-codes'])
+      ? verifyResult?.['error-codes']?.join(', ')
+      : 'token invalido';
+    throw createAppError('Falha na validacao de seguranca.', 403, reason);
+  }
+
+  if (verifyResult.action && verifyResult.action !== action) {
+    throw createAppError(
+      'Falha na validacao de seguranca.',
+      403,
+      `Acao esperada "${action}" mas recebida "${verifyResult.action}".`,
+    );
+  }
+
+  if (typeof verifyResult.score === 'number' && verifyResult.score < recaptchaMinScore) {
+    throw createAppError(
+      'Falha na validacao de seguranca.',
+      403,
+      `Score ${verifyResult.score.toFixed(2)} abaixo do minimo ${recaptchaMinScore.toFixed(2)}.`,
+    );
+  }
 };
 
 const uniqueModelList = (preferred: string, fallbacks: string[]) => [...new Set([preferred, ...fallbacks])];
@@ -568,6 +678,12 @@ app.get('/api/health', (_req: Request, res: Response) => {
 app.post('/api/transcribe', upload.single('audio'), async (req: Request, res: Response): Promise<void> => {
   try {
     const requestedProvider = resolveRequestedProvider(req.body?.provider, true);
+    const recaptchaToken = extractRecaptchaToken(req.body?.recaptcha_token || req.body?.recaptchaToken);
+    await verifyRecaptchaToken({
+      action: 'transcribe',
+      remoteIp: resolveRequestIp(req),
+      token: recaptchaToken,
+    });
 
     if (!req.file) {
       res.status(400).json({ success: false, error: 'Audio nao enviado.' });
@@ -607,6 +723,16 @@ app.post('/api/transcribe', upload.single('audio'), async (req: Request, res: Re
     });
   } catch (error) {
     console.error('Erro no /api/transcribe:', error);
+    const { details, message, status } = getErrorInfo(error);
+    if (status && status < 500) {
+      res.status(status).json({
+        success: false,
+        error: message,
+        ...(details ? { detail: details } : {}),
+      });
+      return;
+    }
+
     const translated = translateGeminiError(error, 'transcrever audio');
     res.status(translated.status).json({
       success: false,
@@ -627,12 +753,19 @@ app.get('/api/transcribe', (_req: Request, res: Response) => {
 
 app.post('/api/chat', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { message, history = [], provider } = req.body as {
+    const { message, history = [], provider, recaptcha_token, recaptchaToken } = req.body as {
       history?: HistoryItem[];
       message?: string;
       provider?: string;
+      recaptcha_token?: string;
+      recaptchaToken?: string;
     };
     const requestedProvider = resolveRequestedProvider(provider, false, true);
+    await verifyRecaptchaToken({
+      action: 'chat',
+      remoteIp: resolveRequestIp(req),
+      token: extractRecaptchaToken(recaptcha_token || recaptchaToken),
+    });
 
     if (!message) {
       res.status(400).json({ success: false, error: 'Mensagem e obrigatoria' });
@@ -663,6 +796,10 @@ app.post('/api/chat', async (req: Request, res: Response): Promise<void> => {
       String((req.body as { provider?: string } | undefined)?.provider || '').trim().toLowerCase() === 'llama'
         ? 'llama'
         : 'gemini';
+    if (status && status < 500) {
+      res.status(status).json({ success: false, error: message });
+      return;
+    }
     if (requestedProvider === 'llama' || message.toLowerCase().includes('fallback llama')) {
       res.status(status || 500).json({ success: false, error: message || 'Erro ao responder com Llama.' });
       return;
@@ -684,12 +821,19 @@ app.get('/api/chat', (_req: Request, res: Response) => {
 
 app.post('/api/tts', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { text, provider } = req.body as {
+    const { text, provider, recaptcha_token, recaptchaToken } = req.body as {
       provider?: string;
+      recaptcha_token?: string;
+      recaptchaToken?: string;
       text?: string;
     };
 
     resolveRequestedProvider(provider);
+    await verifyRecaptchaToken({
+      action: 'tts',
+      remoteIp: resolveRequestIp(req),
+      token: extractRecaptchaToken(recaptcha_token || recaptchaToken),
+    });
 
     const cleanedText = cleanText(text || '');
     if (!cleanedText) {
@@ -707,6 +851,15 @@ app.post('/api/tts', async (req: Request, res: Response): Promise<void> => {
   } catch (error) {
     console.error('Erro no /api/tts:', error);
     const { status, message, details } = getErrorInfo(error);
+    if (status && status < 500) {
+      res.status(status).json({
+        success: false,
+        error: message,
+        ...(details ? { detail: details } : {}),
+      });
+      return;
+    }
+
     if (message === 'Falta ELEVENLABS_API_KEY no .env' || message === 'Erro na API TTS externa') {
       res.status(status || 500).json({
         success: false,

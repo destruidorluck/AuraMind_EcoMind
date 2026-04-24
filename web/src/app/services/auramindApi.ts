@@ -1,9 +1,40 @@
-﻿export type AuraRole = "user" | "assistant";
+﻿import { executeRecaptcha, hasRecaptchaSiteKey } from "./recaptcha";
+
+export type AuraRole = "user" | "assistant";
 export type AuraProvider = "gemini" | "llama";
+export type AuraMusicAction = "play" | "stop";
 
 export type AuraMessage = {
   role: AuraRole;
   text: string;
+};
+
+type AuraMusicResponsePayload = {
+  action?: AuraMusicAction | string;
+  source?: string;
+  autoplay?: boolean;
+  radio_mode?: boolean;
+  video_id?: string;
+  youtube_url?: string;
+  spotify_url?: string;
+  title?: string;
+  artist?: string;
+  thumbnail_url?: string;
+  search_query?: string;
+};
+
+export type AuraMusicPayload = {
+  action: AuraMusicAction;
+  source: string;
+  autoplay: boolean;
+  radioMode: boolean;
+  videoId: string;
+  youtubeUrl: string;
+  spotifyUrl: string;
+  title: string;
+  artist: string;
+  thumbnailUrl: string;
+  searchQuery: string;
 };
 
 type AuraChatRequest = {
@@ -19,6 +50,22 @@ type AuraChatResponse = {
   response?: string;
   error?: string;
   provider_used?: string;
+  music?: AuraMusicResponsePayload | null;
+};
+
+type AuraNextMusicResponse = {
+  success?: boolean;
+  error?: string;
+  music?: AuraMusicResponsePayload | null;
+};
+
+export type AuraNextMusicRequest = {
+  videoId?: string;
+  searchQuery?: string;
+  title?: string;
+  artist?: string;
+  excludeVideoIds?: string[];
+  locale?: string;
 };
 
 type AuraTranscribeResponse = {
@@ -32,6 +79,7 @@ export type AuraChatResult = {
   text: string;
   providerUsed: string;
   baseUrl: string;
+  music: AuraMusicPayload | null;
 };
 
 export type AuraTranscribeResult = {
@@ -89,6 +137,7 @@ const DEFAULT_PROVIDER: AuraProvider = "gemini";
 const AURA_PROVIDER_STORAGE_KEY = "auramind.chat.provider";
 const REQUEST_TIMEOUT_MS = 25000;
 const HEALTH_TIMEOUT_MS = 6000;
+const MUSIC_NEXT_TIMEOUT_MS = 12000;
 const LOCAL_BACKEND_URL = "http://localhost:3002";
 const EMULATOR_BACKEND_URL = "http://10.0.2.2:3002";
 const LEGACY_TS_BACKEND_URL = "http://localhost:3003";
@@ -123,6 +172,46 @@ const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
 const normalizeErrorMessage = (value: unknown) => String(value || "").replace(/\s+/g, " ").trim();
 export const normalizeAuraProvider = (value: unknown): AuraProvider =>
   String(value || "").trim().toLowerCase() === "llama" ? "llama" : "gemini";
+
+const buildRecaptchaErrorMessage = (value: unknown) => {
+  const details = normalizeErrorMessage(value);
+  if (!details) {
+    return "A validacao de seguranca falhou. Atualize a pagina e tente novamente.";
+  }
+  return `A validacao de seguranca falhou. ${details}`;
+};
+
+const issueRecaptchaToken = async (action: "chat" | "transcribe" | "tts") => {
+  if (!hasRecaptchaSiteKey) {
+    return "";
+  }
+
+  try {
+    return await executeRecaptcha(action);
+  } catch (error) {
+    throw new Error(buildRecaptchaErrorMessage(error instanceof Error ? error.message : error));
+  }
+};
+
+const normalizeAuraMusicPayload = (payload: AuraMusicResponsePayload | null | undefined): AuraMusicPayload | null => {
+  const action = String(payload?.action || "play").trim().toLowerCase() === "stop" ? "stop" : "play";
+  const videoId = String(payload?.video_id || "").trim();
+  if (action !== "stop" && !videoId) return null;
+
+  return {
+    action,
+    source: String(payload?.source || "youtube").trim() || "youtube",
+    autoplay: payload?.autoplay !== false,
+    radioMode: payload?.radio_mode !== false,
+    videoId,
+    youtubeUrl: String(payload?.youtube_url || "").trim(),
+    spotifyUrl: String(payload?.spotify_url || "").trim(),
+    title: String(payload?.title || "").trim(),
+    artist: String(payload?.artist || "").trim(),
+    thumbnailUrl: String(payload?.thumbnail_url || "").trim(),
+    searchQuery: String(payload?.search_query || "").trim(),
+  };
+};
 
 export const readStoredAuraProvider = (): AuraProvider => {
   try {
@@ -675,8 +764,10 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
 
   for (const baseUrl of candidates) {
     const endpoint = buildEndpointUrl(baseUrl, "/api/chat");
+    const recaptchaToken = await issueRecaptchaToken("chat");
 
     try {
+      const requestPayload = recaptchaToken ? { ...payload, recaptcha_token: recaptchaToken } : payload;
       const response = await fetchWithTimeout(
         endpoint,
         {
@@ -684,7 +775,7 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(requestPayload),
         },
         REQUEST_TIMEOUT_MS,
       );
@@ -702,6 +793,7 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
         text: data.response,
         providerUsed: data.provider_used || provider,
         baseUrl: toPublicBaseUrl(baseUrl),
+        music: normalizeAuraMusicPayload(data.music),
       };
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Erro desconhecido";
@@ -710,6 +802,67 @@ export async function sendAuraChat(request: AuraChatRequest): Promise<AuraChatRe
   }
 
   throw new Error(buildBackendErrorMessage("Nao foi possivel conectar agora.", errors));
+}
+
+export async function requestNextAuraMusicTrack(request: AuraNextMusicRequest): Promise<AuraMusicPayload | null> {
+  const videoId = String(request.videoId || "").trim();
+  const searchQuery = String(request.searchQuery || "").trim();
+  const title = String(request.title || "").trim();
+  const artist = String(request.artist || "").trim();
+  const locale = normalizeLocale(request.locale);
+  const excludeVideoIds = (request.excludeVideoIds || [])
+    .map((item) => String(item || "").trim())
+    .filter(Boolean)
+    .slice(-50);
+
+  if (!videoId && !searchQuery) {
+    return null;
+  }
+
+  const payload: Record<string, unknown> = {
+    video_id: videoId,
+    search_query: searchQuery,
+    title,
+    artist,
+    locale,
+    exclude_video_ids: excludeVideoIds,
+  };
+
+  const candidates = buildApiCandidates();
+  const errors: string[] = [];
+
+  for (const baseUrl of candidates) {
+    const endpoint = buildEndpointUrl(baseUrl, "/api/music/next");
+
+    try {
+      const response = await fetchWithTimeout(
+        endpoint,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(requestPayload),
+        },
+        MUSIC_NEXT_TIMEOUT_MS,
+      );
+
+      const data: AuraNextMusicResponse | null = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error || `Falha HTTP ${response.status} em ${endpoint}.`);
+      }
+      if (!data?.success) {
+        throw new Error(data?.error || `Resposta invalida em ${endpoint}.`);
+      }
+
+      return normalizeAuraMusicPayload(data.music);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Erro desconhecido";
+      errors.push(`${endpoint}: ${reason}`);
+    }
+  }
+
+  throw new Error(buildBackendErrorMessage("Nao foi possivel buscar a proxima musica agora.", errors));
 }
 
 export async function transcribeAuraAudio(
@@ -730,9 +883,13 @@ export async function transcribeAuraAudio(
     const endpoint = buildEndpointUrl(baseUrl, "/api/transcribe");
     for (const requestedProvider of TRANSCRIBE_PROVIDER_PLAN) {
       const formData = new FormData();
+      const recaptchaToken = await issueRecaptchaToken("transcribe");
       formData.append("audio", audioBlob, fileName);
       formData.append("provider", requestedProvider);
       formData.append("locale", locale);
+      if (recaptchaToken) {
+        formData.append("recaptcha_token", recaptchaToken);
+      }
 
       try {
         const response = await fetchWithTimeout(
@@ -805,8 +962,19 @@ export async function synthesizeAuraSpeech(
 
   for (const baseUrl of candidates) {
     const endpoint = buildEndpointUrl(baseUrl, "/api/tts");
+    const recaptchaToken = await issueRecaptchaToken("tts");
 
     try {
+      const requestPayload: Record<string, unknown> = {
+        text: normalizedText,
+        provider: "gemini",
+        locale,
+      };
+
+      if (recaptchaToken) {
+        requestPayload.recaptcha_token = recaptchaToken;
+      }
+
       const response = await fetchWithTimeout(
         endpoint,
         {
@@ -814,11 +982,7 @@ export async function synthesizeAuraSpeech(
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            text: normalizedText,
-            provider: "gemini",
-            locale,
-          }),
+          body: JSON.stringify(requestPayload),
         },
         REQUEST_TIMEOUT_MS,
       );
@@ -850,4 +1014,6 @@ export async function synthesizeAuraSpeech(
 
   throw new Error(buildBackendErrorMessage("Nao foi possivel gerar a resposta em voz agora.", errors));
 }
+
+
 
