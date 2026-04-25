@@ -1,39 +1,40 @@
 # AuraMind Server
 
-Projeto consolidado em:
+Backend principal do projeto em Python/Flask, com alternativa em TypeScript/Express.
 
-- Backend TypeScript/Express em `server.ts`
-- Backend Python/Flask em `server.py`
+## O que esta aqui
 
-Observacao:
-- O frontend ativo do projeto agora fica em `../web/src`.
-- A documentacao consolidada do backend tambem esta disponivel em `../docs/server`.
+- `server.py`: backend principal usado pelo frontend atual
+- `server.ts`: backend alternativo
+- `data/`: base local de conhecimento e conectores
+- `requirements.txt`: dependencias Python
+- `.env.example`: template de configuracao
+- `install_output.txt`: log auxiliar de uma instalacao de dependencias
 
-## Como rodar
+## Como rodar o backend Python
 
-### Backend Python
-
-Instale as dependencias:
-
-```bash
-pip install -r requirements.txt
-```
-
-Se quiser transcricao local sem depender de cota do Gemini/OpenAI, instale tambem o `ffmpeg` no sistema e use o provider `whisper_local`.
-
-Depois suba o servidor:
+O `server.py` le configuracao de `server/.env`.
 
 ```bash
+Copy-Item .env.example .env
+python -m pip install -r requirements.txt
 python server.py
 ```
 
-Ou pelo script do projeto:
+Ou, a partir da raiz do monorepo:
 
 ```bash
-npm run backend:py
+npm run server:py
 ```
 
-O backend Python sobe por padrao em `http://localhost:3002`.
+O backend sobe em `http://localhost:3002`.
+
+## Como rodar o backend TypeScript
+
+```bash
+npm install
+npm run backend:ts
+```
 
 ## Endpoints principais
 
@@ -42,6 +43,7 @@ O backend Python sobe por padrao em `http://localhost:3002`.
 - `POST /api/transcribe`
 - `POST /api/tts`
 - `GET /api/music/status`
+- `POST /api/music/next`
 - `GET /api/music/spotify/login`
 - `GET /api/music/spotify/callback`
 - `GET /api/brain/status`
@@ -51,31 +53,44 @@ O backend Python sobe por padrao em `http://localhost:3002`.
 - `POST /api/brain/connectors`
 - `POST /api/brain/connectors/invoke`
 
-## Variaveis de ambiente
+## Providers suportados
 
-Crie um `.env` nesta pasta com base em `.env.example`.
+### Chat
+
+- `gemini`
+- `openai`
+- `llama`
+
+### Transcricao
+
+- `auto`
+- `gemini`
+- `openai`
+- `whisper_local`
+
+### TTS
+
+- `gemini`
+- `openai`
+
+## Variaveis de ambiente
 
 Campos principais:
 
 - `GEMINI_API_KEY`
-- `RECAPTCHA_SECRET_KEY`
 - `OPENAI_API_KEY`
-- `LLAMA_API_BASE_URL`
-- `LLAMA_MODEL`
-- `AI_PROVIDER`
+- `LLAMA_API_KEY`
+- `RECAPTCHA_SECRET_KEY`
 - `PORT`
+- `AI_PROVIDER`
 - `AURA_DEFAULT_LOCATION`
 - `AURA_KNOWLEDGE_FILE`
 - `AURA_API_CONNECTORS_FILE`
-- `SPOTIFY_CLIENT_ID`
-- `SPOTIFY_CLIENT_SECRET`
-- `SPOTIFY_REDIRECT_URI`
-- `YOUTUBE_API_KEY`
 
-Campos opcionais:
+Campos adicionais:
 
-- `RECAPTCHA_MIN_SCORE`
-- `LLAMA_API_KEY`
+- `LLAMA_API_BASE_URL`
+- `LLAMA_MODEL`
 - `LLAMA_TEMPERATURE`
 - `LLAMA_MAX_OUTPUT_TOKENS`
 - `EDGE_TTS_*`
@@ -83,23 +98,52 @@ Campos opcionais:
 - `TRANSKRIPTOR_*`
 - `WHISPER_*`
 - `HOME_ASSISTANT_*`
-- `SPOTIFY_SCOPES`
-- `SPOTIFY_MARKET`
-- `SPOTIFY_POST_AUTH_REDIRECT`
+- `SPOTIFY_*`
+- `YOUTUBE_API_KEY`
 
-## Musica via Spotify + YouTube
+## `install_output.txt`
 
-- O backend detecta comandos como `toca Starboy` no proprio `/api/chat`.
-- A faixa e resolvida com metadados do Spotify e a reproducao usa um `videoId` do YouTube.
-- O login OAuth do Spotify fica em `GET /api/music/spotify/login`.
-- Cadastre no painel do Spotify a mesma URI definida em `SPOTIFY_REDIRECT_URI`.
+`install_output.txt` e apenas uma captura do console de uma execucao de `pip install -r requirements.txt`. Ele serve para:
 
-Para usar Llama, por padrao o backend ja pode apontar para a API oficial em `https://api.llama.com/v1`, bastando preencher `LLAMA_API_KEY`.
+- auditoria rapida de dependencias instaladas
+- comparar ambientes Python
+- confirmar se um pacote ja existia no sistema
 
-## Treinamento da Aura
+Ele nao e importado pelo backend e pode ser removido sem quebrar nada.
 
-Para alimentar a Aura com informacoes novas e conectores de API, veja:
+## Troubleshooting
 
-- `../docs/server/treinamento-da-aura.md`
-- `data/aura_knowledge.json`
-- `data/aura_api_connectors.json`
+### `llama_api_client` nao encontrado no editor
+
+O backend carrega o SDK do Llama de forma tolerante, mas o seu editor ainda depende do interpretador configurado. Se o Pylance reclamar, instale `requirements.txt` no Python selecionado no VS Code.
+
+### `api/health` mostra `gemini: false`
+
+Verifique:
+
+- se `server/.env` existe
+- se `GEMINI_API_KEY` esta preenchida
+- se o arquivo esta em UTF-8 sem BOM
+
+### Falha ao ler `aura_knowledge.json`
+
+Se aparecer erro de BOM ao subir o backend, salve `server/data/aura_knowledge.json` em UTF-8 sem BOM.
+
+### Frontend abriu, mas o chat falha
+
+Verifique:
+
+- `http://localhost:3002/api/health`
+- se o provider desejado aparece como `true`
+- se o frontend esta apontando para a `3002`
+
+## Deploy no Render
+
+Este repositorio suporta deploy do backend Python com:
+
+- [render.yaml](../render.yaml)
+- `rootDir: server`
+- `buildCommand: pip install -r requirements.txt`
+- `startCommand: gunicorn server:app --bind 0.0.0.0:$PORT`
+
+O `requirements.txt` na raiz do monorepo existe apenas para redirecionar builds baseados na raiz para `server/requirements.txt`.

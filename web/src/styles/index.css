@@ -47,20 +47,10 @@
   min-width: var(--a11y-icon-size) !important;
   height: var(--a11y-icon-size) !important;
   border-radius: var(--a11y-vlibras-icon-radius) !important;
-  background-position: right bottom !important;
-  background-repeat: no-repeat !important;
-  background-size: auto 100% !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
   overflow: hidden !important;
   cursor: pointer !important;
-  transition: width 0.24s ease, border-radius 0.24s ease, box-shadow 0.24s ease !important;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [vw-access-button]:hover {
-    width: var(--a11y-vlibras-expanded-width) !important;
-    border-radius: var(--a11y-vlibras-expanded-radius) !important;
-  }
+  transition: box-shadow 0.24s ease !important;
 }
 
 /* ============================================================================

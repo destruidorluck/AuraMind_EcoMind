@@ -1,4 +1,6 @@
-import { Link, Outlet, useLocation, useNavigate } from "react-router";
+'use client'
+
+import { Link, useLocation, useNavigate } from "@/next/react-router";
 import {
   Menu,
   X,
@@ -17,13 +19,14 @@ import {
   Twitter,
   ArrowRight,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
-import { AuraMusicPlayer } from "./AuraMusicPlayer";
 import logoLight from "../../imports/logo-light.png";
 import logoDark from "../../imports/logo-dark.png";
+import { resolveAssetUrl } from "@/lib/assets";
+import { AuraMusicPlayer } from "./AuraMusicPlayer";
 
 type LayoutCopy = {
   skipToContent: string;
@@ -264,11 +267,12 @@ const copyByLocale: Record<string, LayoutCopy> = {
   },
 };
 
-export function Layout() {
+export function Layout({ children }: { children: ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [desktopLanguageMenuOpen, setDesktopLanguageMenuOpen] = useState(false);
   const [mobileLanguageMenuOpen, setMobileLanguageMenuOpen] = useState(false);
+  const [hasMounted, setHasMounted] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const desktopLanguageMenuRef = useRef<HTMLDivElement>(null);
   const mobileLanguageMenuRef = useRef<HTMLDivElement>(null);
@@ -279,8 +283,10 @@ export function Layout() {
   const { locale, options, setLocale } = useLanguage();
   const copy = copyByLocale[locale] || copyByLocale["pt-BR"];
   const selectedLanguageOption = options.find((option) => option.code === locale) || options[0];
+  const authUiReady = hasMounted && !isLoadingAuth;
+  const hasAuthenticatedUser = authUiReady && isAuthenticated && !!user;
 
-  const accountLinks = isAuthenticated
+  const accountLinks = hasAuthenticatedUser
     ? [
       { label: copy.account.account, href: "/conta?secao=conta" },
       { label: copy.account.orders, href: "/conta?secao=pedidos" },
@@ -339,6 +345,10 @@ export function Layout() {
     if (href === "/") return location.pathname === "/";
     return location.pathname.startsWith(href);
   };
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -469,7 +479,7 @@ export function Layout() {
               onClick={() => handleNavClick("/")}
               className="flex min-w-0 flex-1 items-center gap-2 pr-2 sm:flex-none sm:gap-3 sm:pr-0"
             >
-              <img src={isDarkMode ? logoDark : logoLight} alt="Auramind" className="h-7 w-auto min-[380px]:h-8 sm:h-10" />
+              <img src={resolveAssetUrl(isDarkMode ? logoDark : logoLight)} alt="Auramind" className="h-7 w-auto min-[380px]:h-8 sm:h-10" />
               <span className="min-w-0 truncate text-[1.2rem] font-aura font-bold leading-none tracking-wide text-transparent bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-500 bg-clip-text min-[360px]:text-[1.35rem] min-[420px]:text-[1.55rem] sm:text-2xl">
                 Auramind
               </span>
@@ -576,9 +586,9 @@ export function Layout() {
                 {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
               </button>
 
-              {isLoadingAuth ? (
+              {!authUiReady ? (
                 <div className="h-11 w-24" />
-              ) : isAuthenticated && user ? (
+              ) : hasAuthenticatedUser && user ? (
                 <div ref={accountMenuRef} className="relative">
                   <button
                     type="button"
@@ -733,7 +743,7 @@ export function Layout() {
                 </Link>
               ))}
 
-              {isLoadingAuth ? null : isAuthenticated && user ? (
+              {!authUiReady ? null : hasAuthenticatedUser && user ? (
                 <div className={`mt-4 rounded-xl p-4 border ${isDarkMode ? "border-gray-700 bg-gray-800" : "border-blue-100 bg-blue-50/60"}`}>
                   <div className="flex items-center gap-3 mb-3">
                     <img src={user.avatarUrl} alt={user.name} className="w-10 h-10 rounded-full" />
@@ -870,9 +880,9 @@ export function Layout() {
       </header>
 
       <main id="main-content" className="pt-[calc(4rem+env(safe-area-inset-top))]">
-        <Outlet />
+        {children}
       </main>
-      <AuraMusicPlayer />
+      {hasMounted ? <AuraMusicPlayer /> : null}
       <footer className="mt-20 px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] lg:px-8">
         <div
           className={`mx-auto max-w-7xl rounded-[2rem] border p-8 md:p-12 ${isDarkMode
@@ -886,7 +896,7 @@ export function Layout() {
           >
             <div>
               <div className="mb-4 flex items-center gap-3">
-                <img src={isDarkMode ? logoDark : logoLight} alt="Auramind" className="h-11 w-auto" />
+                <img src={resolveAssetUrl(isDarkMode ? logoDark : logoLight)} alt="Auramind" className="h-11 w-auto" />
                 <span className="bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-500 bg-clip-text text-2xl font-aura font-bold tracking-wide text-transparent">
                   Auramind
                 </span>
@@ -896,12 +906,12 @@ export function Layout() {
               </p>
             </div>
 
-            {!isLoadingAuth && (
+            {authUiReady && (
               <Link
-                to={isAuthenticated ? "/conta?secao=conta" : "/registro"}
+                to={hasAuthenticatedUser ? "/conta?secao=conta" : "/registro"}
                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-5 py-3 text-sm font-semibold text-white transition-[background-color,box-shadow,transform] duration-200 hover:from-purple-700 hover:to-blue-700"
               >
-                {isAuthenticated ? copy.footer.openAccount : copy.footer.createAccount}
+                {hasAuthenticatedUser ? copy.footer.openAccount : copy.footer.createAccount}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             )}

@@ -1,4 +1,4 @@
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "@/next/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
   User,

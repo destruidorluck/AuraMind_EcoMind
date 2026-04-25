@@ -66,7 +66,7 @@ export function Chat() {
     t("Conectando a Aura...", "Connecting to Aura...", "Conectando con Aura..."),
   );
   const [transcriptPreview, setTranscriptPreview] = useState("");
-  const [selectedProvider, setSelectedProvider] = useState<AuraProvider>(() => readStoredAuraProvider());
+  const [selectedProvider, setSelectedProvider] = useState<AuraProvider>(auraProviderOptions[0] || "gemini");
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
@@ -116,6 +116,10 @@ export function Chat() {
       ];
     });
   }, [locale]);
+
+  useEffect(() => {
+    setSelectedProvider(readStoredAuraProvider());
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

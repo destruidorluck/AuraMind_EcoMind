@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import html
+from importlib import import_module
 import json
 import io
 import os
@@ -56,6 +57,13 @@ except Exception as whisper_import_error:
     whisper_local = None
     print(f"Falha ao importar openai-whisper: {whisper_import_error}")
 
+try:
+    LlamaAPIClient = getattr(import_module("llama_api_client"), "LlamaAPIClient")
+    LLAMA_API_IMPORT_ERROR = ""
+except Exception as llama_import_error:
+    LlamaAPIClient = None
+    LLAMA_API_IMPORT_ERROR = str(llama_import_error)
+
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 load_dotenv()
@@ -65,6 +73,13 @@ CORS(app)
 
 PORT = int(os.getenv("PORT", "3002"))
 DEFAULT_PROVIDER = os.getenv("AI_PROVIDER", "gemini").strip().lower()
+RECAPTCHA_SECRET_KEY = os.getenv("RECAPTCHA_SECRET_KEY", "").strip()
+try:
+    _recaptcha_min_score_raw = float(os.getenv("RECAPTCHA_MIN_SCORE", "0.5") or "0.5")
+except ValueError:
+    _recaptcha_min_score_raw = 0.5
+RECAPTCHA_MIN_SCORE = min(1.0, max(0.0, _recaptcha_min_score_raw))
+RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 GEMINI_AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", "gemini-2.5-flash").strip()
@@ -1198,7 +1213,7 @@ def openai_enabled() -> bool:
 
 
 def llama_enabled() -> bool:
-    return bool(LLAMA_API_BASE_URL and LLAMA_API_KEY and LLAMA_MODEL)
+    return bool(LLAMA_API_KEY and LLAMA_MODEL and LlamaAPIClient is not None)
 
 
 def ensure_parent_directory(path: Path) -> None:
@@ -1415,6 +1430,107 @@ def clean_text(text: Any) -> str:
         .replace("_", "")
         .strip()
     )
+
+
+def verify_recaptcha_or_response(action: str, token: Any) -> ResponseReturnValue | None:
+    if not RECAPTCHA_SECRET_KEY:
+        return None
+
+    recaptcha_token = clean_text(token)
+    if not recaptcha_token:
+        print(f"[reCAPTCHA] Token ausente para '{clean_text(action)}'; validacao ignorada.")
+        return None
+
+    remote_ip = str(request.headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
+    if not remote_ip:
+        remote_ip = str(request.remote_addr or "").strip()
+
+    payload = {
+        "secret": RECAPTCHA_SECRET_KEY,
+        "response": recaptcha_token,
+    }
+    if remote_ip:
+        payload["remoteip"] = remote_ip
+
+    try:
+        verify_response = requests.post(RECAPTCHA_VERIFY_URL, data=payload, timeout=10)
+    except Exception as verify_error:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Nao foi possivel validar sua verificacao de seguranca agora.",
+                    "detail": clean_text(verify_error),
+                }
+            ),
+            502,
+        )
+
+    if not verify_response.ok:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Nao foi possivel validar sua verificacao de seguranca agora.",
+                    "detail": f"HTTP {verify_response.status_code} no endpoint do reCAPTCHA.",
+                }
+            ),
+            502,
+        )
+
+    try:
+        verify_payload = verify_response.json() if verify_response.content else {}
+    except ValueError:
+        verify_payload = {}
+
+    if not isinstance(verify_payload, dict):
+        verify_payload = {}
+
+    if not bool(verify_payload.get("success")):
+        error_codes = verify_payload.get("error-codes")
+        if isinstance(error_codes, list):
+            detail = ", ".join(clean_text(item) for item in error_codes if clean_text(item))
+        else:
+            detail = clean_text(error_codes) or "token invalido"
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Falha na validacao de seguranca.",
+                    "detail": detail,
+                }
+            ),
+            403,
+        )
+
+    expected_action = clean_text(action).lower()
+    response_action = clean_text(verify_payload.get("action")).lower()
+    if expected_action and response_action and response_action != expected_action:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Falha na validacao de seguranca.",
+                    "detail": f"Acao invalida do reCAPTCHA: {response_action}.",
+                }
+            ),
+            403,
+        )
+
+    score = verify_payload.get("score")
+    if isinstance(score, (int, float)) and float(score) < RECAPTCHA_MIN_SCORE:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Falha na validacao de seguranca.",
+                    "detail": f"Score {float(score):.2f} abaixo do minimo {RECAPTCHA_MIN_SCORE:.2f}.",
+                }
+            ),
+            403,
+        )
+
+    return None
 
 
 def normalize_transcribed_text(text: str) -> str:
@@ -3088,13 +3204,20 @@ def ask_llama(
         temperature=temperature,
     )
 
-    choices = getattr(response, "choices", None) or []
-    if not choices:
-        return "Desculpe, nao consegui gerar uma resposta agora."
+    completion_message = getattr(response, "completion_message", None)
+    response_text = normalize_chat_completion_content(completion_message)
+    if response_text:
+        return response_text
 
-    message_content = getattr(choices[0].message, "content", "")
-    response_text = normalize_chat_completion_content(message_content)
-    return response_text or "Desculpe, nao consegui gerar uma resposta agora."
+    # Fallback defensivo para respostas em formato semelhante ao OpenAI.
+    choices = getattr(response, "choices", None) or []
+    if choices:
+        message_content = getattr(choices[0].message, "content", "")
+        response_text = normalize_chat_completion_content(message_content)
+        if response_text:
+            return response_text
+
+    return "Desculpe, nao consegui gerar uma resposta agora."
 
 
 def get_openai_client() -> OpenAI:
@@ -3104,15 +3227,16 @@ def get_openai_client() -> OpenAI:
     return OpenAI(api_key=api_key)
 
 
-def get_llama_client() -> OpenAI:
-    if not LLAMA_API_BASE_URL:
-        raise ValueError("LLAMA_API_BASE_URL nao definido no ambiente.")
+def get_llama_client() -> Any:
     if not LLAMA_API_KEY:
         raise ValueError("LLAMA_API_KEY nao definido no ambiente.")
-    return OpenAI(
-        api_key=LLAMA_API_KEY,
-        base_url=LLAMA_API_BASE_URL,
-    )
+    if LlamaAPIClient is None:
+        detail = clean_text(LLAMA_API_IMPORT_ERROR) or "modulo llama_api_client nao encontrado."
+        raise ValueError(f"SDK do Llama indisponivel no ambiente atual: {detail}")
+    client_kwargs: dict[str, Any] = {"api_key": LLAMA_API_KEY}
+    if LLAMA_API_BASE_URL:
+        client_kwargs["base_url"] = LLAMA_API_BASE_URL
+    return LlamaAPIClient(**client_kwargs)
 
 
 def get_gemini_client() -> genai.Client:

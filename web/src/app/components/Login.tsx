@@ -1,4 +1,4 @@
-import { Link, Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "@/next/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,

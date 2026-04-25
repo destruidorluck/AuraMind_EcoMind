@@ -1,3 +1,5 @@
+'use client'
+
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type SupportedLocale = "pt-BR" | "en-US" | "es-ES";
@@ -18,6 +20,7 @@ type LanguageContextValue = {
 };
 
 const STORAGE_KEY = "auramind.ui.locale";
+const DEFAULT_LOCALE: SupportedLocale = "pt-BR";
 
 const LANGUAGE_OPTIONS: LanguageOption[] = [
   {
@@ -57,23 +60,39 @@ const normalizeLocale = (value: unknown): SupportedLocale => {
 
 const readInitialLocale = (): SupportedLocale => {
   try {
+    if (typeof window === "undefined") {
+      return DEFAULT_LOCALE;
+    }
+
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (stored) return normalizeLocale(stored);
     return normalizeLocale(window.navigator.language);
   } catch {
-    return "pt-BR";
+    return DEFAULT_LOCALE;
   }
 };
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<SupportedLocale>(readInitialLocale);
+  const [locale, setLocaleState] = useState<SupportedLocale>(DEFAULT_LOCALE);
+  const [hasInitialized, setHasInitialized] = useState(false);
 
   useEffect(() => {
+    const initialLocale = readInitialLocale();
+    setLocaleState(initialLocale);
+    document.documentElement.setAttribute("lang", initialLocale);
+    setHasInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hasInitialized) {
+      return;
+    }
+
     try {
       window.localStorage.setItem(STORAGE_KEY, locale);
     } catch {}
     document.documentElement.setAttribute("lang", locale);
-  }, [locale]);
+  }, [hasInitialized, locale]);
 
   const value = useMemo<LanguageContextValue>(
     () => ({
@@ -98,4 +117,3 @@ export function useLanguage() {
 export function getLanguageOption(locale: SupportedLocale) {
   return LANGUAGE_OPTIONS.find((option) => option.code === locale) || LANGUAGE_OPTIONS[0];
 }
-

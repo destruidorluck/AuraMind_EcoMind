@@ -1,5 +1,5 @@
 import { AlertTriangle, FileText, RefreshCw, Scale, ShieldCheck } from "lucide-react";
-import { Link } from "react-router";
+import { Link } from "@/next/react-router";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useLanguage } from "../context/LanguageContext";
 

@@ -2,6 +2,7 @@ import { Heart, Eye, ShieldCheck, Zap } from "lucide-react";
 import aparelhoMetalico from "../../imports/aparelho-metalico.png";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useLanguage } from "../context/LanguageContext";
+import { resolveAssetUrl } from "@/lib/assets";
 
 const t = <T,>(locale: string, pt: T, en: T, es: T): T => {
   const normalized = String(locale || "").toLowerCase();
@@ -269,7 +270,7 @@ export function About() {
       {t(locale, "Design e Inovação", "Design and Innovation", "Diseño e Innovación")}
     </h3>
     <img
-      src={aparelhoMetalico}
+      src={resolveAssetUrl(aparelhoMetalico)}
       alt="Aura Mind Eco Mind Device"
       className="mx-auto h-auto w-full max-w-[420px] object-contain drop-shadow-[0_20px_50px_rgba(0,0,0,0.18)]"
     />

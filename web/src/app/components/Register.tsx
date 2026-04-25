@@ -1,4 +1,4 @@
-import { Link, Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "@/next/react-router";
 import { useState } from "react";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, Lock, Mail, User } from "lucide-react";
 import { useDarkMode } from "../context/DarkModeContext";

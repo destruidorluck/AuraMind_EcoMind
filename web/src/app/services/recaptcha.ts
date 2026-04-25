@@ -1,6 +1,6 @@
 const RECAPTCHA_SCRIPT_ID = "google-recaptcha-v2";
 const RECAPTCHA_API_URL = "https://www.google.com/recaptcha/api.js";
-const recaptchaSiteKey = (import.meta.env.VITE_RECAPTCHA_SITE_KEY || "").trim();
+const recaptchaSiteKey = (process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || "").trim();
 
 let recaptchaClientPromise: Promise<Grecaptcha> | null = null;
 
@@ -14,7 +14,7 @@ export const hasRecaptchaSiteKey = recaptchaSiteKey.length > 0;
 
 export const getRecaptchaSiteKey = () => {
   if (!recaptchaSiteKey) {
-    console.warn("[reCAPTCHA] Site key not configured in VITE_RECAPTCHA_SITE_KEY");
+    console.warn("[reCAPTCHA] Site key not configured in NEXT_PUBLIC_RECAPTCHA_SITE_KEY");
   }
   return recaptchaSiteKey;
 };

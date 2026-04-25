@@ -1,152 +1,103 @@
-# 🚀 Guia Rápido: Primeiros Passos para Novo Desenvolvedor
+# Guia Rapido
 
-Se você foi convidado para trabalhar no **AuraMind EcoMind**, este é seu guia para começar!
+Guia de entrada para quem acabou de clonar o projeto.
 
-## ⚡ Rápido (5 minutos)
+## Setup em poucos minutos
 
 ```bash
-# 1. Clone o repositório
-git clone https://github.com/destruidorluck/AuraMind_EcoMind.git
-cd AuraMind_EcoMind
+git clone <repo>
+cd front_Aura_Mind
+pnpm install
+```
 
-# 2. Instale dependências
-cd web && pnpm install && cd ..
-cd server && pip install -r requirements.txt && cd ..
+## Backend Python
 
-# 3. Configure seu ambiente local
+O backend principal usa `server/.env`, nao `server/.env.local`.
 
-# Frontend
-cd web
-cp .env.example .env.local
-# Edite .env.local com SUAS chaves (peça para Lucas)
-
-# Backend
-cd ../server
-cp .env.example .env.local
-# Edite .env.local com SUAS chaves (peça para Lucas)
-
-# 4. Rode localmente
-# Terminal 1:
+```bash
 cd server
+Copy-Item .env.example .env
+python -m pip install -r requirements.txt
 python server.py
+```
 
-# Terminal 2:
+Confirme depois:
+
+```text
+http://localhost:3002/api/health
+```
+
+## Frontend web
+
+Em outro terminal:
+
+```bash
 cd web
+Copy-Item .env.example .env.local
 pnpm dev
 ```
 
-## 🔑 Como Pedir as Chaves
+Abra:
 
-Peça para **Lucas** (owner) te passar:
-
-### Frontend (web/.env.local)
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_SUPABASE_ANON_KEY`
-- `VITE_RECAPTCHA_SITE_KEY`
-
-### Backend (server/.env.local)
-- `GEMINI_API_KEY` OU `OPENAI_API_KEY`
-- `ELEVENLABS_API_KEY` (opcional)
-- `SPOTIFY_CLIENT_ID` e `SPOTIFY_CLIENT_SECRET` (opcional)
-
-## 📖 Documentação Completa
-
-- **[ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md)** - Guia detalhado de configuração
-- **[DEVELOPER_ENVIRONMENT_EXAMPLE.md](./DEVELOPER_ENVIRONMENT_EXAMPLE.md)** - Exemplos práticos
-
-## 🔐 Entendendo o Sistema de Envs
-
-```
-✅ Você pode commitar:
-  - .env.example (template com valores de exemplo)
-  - Código-fonte
-
-❌ Você NÃO pode commitar:
-  - .env.local (suas chaves pessoais)
-  - .env (arquivo temporário)
-
-🔒 Lucas tem variáveis extras:
-  - .env.owner (privadas, não no Git)
-  - Variáveis de Vercel (deployment)
+```text
+http://localhost:3000
 ```
 
-## 🎯 Workflow Típico
+## Quais chaves voce precisa
 
-```bash
-# 1. Criar branch para sua feature
-git checkout -b feature/minha-feature
+### Frontend (`web/.env.local`)
 
-# 2. Fazer suas mudanças
-# (Seus .env.local ficam intactos)
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`
+- `NEXT_PUBLIC_AURAMIND_PROXY_TARGET=http://localhost:3002`
 
-# 3. Commit (sem .env.local - Git ignora automaticamente!)
-git add .
-git commit -m "feat: descreva sua feature"
+### Backend (`server/.env`)
 
-# 4. Push
-git push origin feature/minha-feature
+- `GEMINI_API_KEY` ou `OPENAI_API_KEY`
+- `RECAPTCHA_SECRET_KEY` se quiser validacao de seguranca
+- `LLAMA_API_KEY` se for usar o provider Llama
+- `SPOTIFY_CLIENT_ID` e `SPOTIFY_CLIENT_SECRET` se for usar musica
 
-# 5. Abrir Pull Request no GitHub
-# Aguarde Lucas revisar ✅
-```
+## O que pode ser commitado
 
-## ❓ Dúvidas Frequentes
+Pode:
 
-**P: Posso ver os `.env` de Lucas?**
-R: Não, estão no `.gitignore`. Lucas compartilha apenas os valores que você precisa.
+- `web/.env.example`
+- `server/.env.example`
+- codigo-fonte
+- documentacao
 
-**P: Meu `.env.local` vai para o Git?**
-R: Não! Git ignora automaticamente.
+Nao pode:
 
-**P: E se adicionar uma nova variável de env?**
-R: 
-1. Adicione no seu `.env.local`
-2. Adicione no `.env.example` (template)
-3. Faça commit do `.env.example`
-4. Lucas aprova no PR
+- `web/.env.local`
+- `server/.env`
+- qualquer arquivo com segredo real
 
-**P: Posso usar diferentes chaves que o Lucas?**
-R: Sim! Cada um tem seu `.env.local` independente.
+## `install_output.txt`
 
-## 🆘 Problemas Comuns
+`server/install_output.txt` e um log de instalacao do `pip install -r requirements.txt`. Ele ajuda a lembrar quais pacotes estavam presentes em um ambiente especifico, mas nao participa da execucao do projeto. Se quiser, pode apagar o arquivo depois.
 
-### Erro: "Cannot find module"
-```bash
-# Reinstale dependências
-cd web && pnpm install && cd ..
-cd server && pip install -r requirements.txt
-```
+## Checklist rapido
 
-### Erro: "API Key is missing"
-```bash
-# Verifique seu .env.local
-cat web/.env.local
-cat server/.env.local
+- `pnpm install` executado
+- `server/.env` criado
+- `web/.env.local` criado
+- backend respondendo em `3002`
+- frontend respondendo em `3000`
 
-# Certifique-se que todas as chaves estão preenchidas
-# Não deixe campos em branco com "your-xxx"
-```
+## Se algo falhar
 
-### Git mostra `.env.local` como mudança
-```bash
-# Isso não deve acontecer! Verifique:
-git status
+### Chat sem resposta
 
-# Se ver .env.local, ele não está no .gitignore
-# Fale com Lucas para verificar o .gitignore
-```
+- veja `http://localhost:3002/api/health`
+- confira se `gemini` ou `openai` aparecem como `true`
+- confira `web/.env.local`
 
-## 📞 Próximos Passos
+### Erro de import no Pylance
 
-1. ✅ Clone e instale dependências
-2. ✅ Configure `.env.local` com as chaves de Lucas
-3. ✅ Teste rodando `pnpm dev` e `python server.py`
-4. ✅ Leia a documentação completa (links acima)
-5. ✅ Começe a trabalhar em sua primeira feature!
+O VS Code pode estar apontando para um Python sem as dependencias do backend. Troque o interpretador ou reinstale os pacotes nesse interpretador.
 
----
+### `.env` aparentemente correto, mas chave nao carrega
 
-**Bem-vindo ao time! 🎉**
-
-Para mais detalhes, leia os arquivos de documentação na pasta `docs/`
+Salve o arquivo como UTF-8 sem BOM. Um BOM no inicio pode quebrar a primeira variavel do arquivo.

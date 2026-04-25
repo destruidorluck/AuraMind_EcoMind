@@ -207,14 +207,14 @@
         <h1>Como abrir o programa AuraMind</h1>
         <p>
           Esta pagina foi feita para orientar a abertura do sistema sem mexer no codigo do projeto.
-          O fluxo principal hoje usa o frontend React em <code>5173</code> e o backend Python em
+          O fluxo principal hoje usa o frontend web em <code>3000</code> e o backend Python em
           <code>3002</code>, com a API Gemini atendendo pelo endpoint <code>/api/chat</code>.
         </p>
         <div class="chips">
-          <span class="chip">Frontend: React + Vite</span>
+          <span class="chip">Frontend: Next.js</span>
           <span class="chip">Backend principal: Python + Flask</span>
           <span class="chip">IA: Gemini API</span>
-          <span class="chip">Portas: 5173 e 3002</span>
+          <span class="chip">Portas: 3000 e 3002</span>
         </div>
       </section>
 
@@ -229,17 +229,20 @@
                 No terminal, entre na pasta raiz do projeto <code>Aura-Mind</code>. Todos os comandos
                 abaixo partem desta pasta.
               </p>
-              <pre>cd c:\Users\LUCAS\Documents\Fatec\Aura\front_Aura_Mind\server</pre>
+              <pre>cd c:\Users\LUCAS\Documents\Fatec\Aura\front_Aura_Mind</pre>
             </section>
 
             <section class="step">
               <div class="step-number">2</div>
               <h3>Confirme o arquivo .env</h3>
               <p>
-                O sistema precisa de um arquivo <code>.env</code> na raiz. O campo mais importante para
+                O backend Python precisa de um arquivo <code>server/.env</code>. O campo mais importante para
                 o chat funcionar e <code>GEMINI_API_KEY</code>.
               </p>
-              <pre>GEMINI_API_KEY=sua_chave_aqui
+              <pre>cd server
+Copy-Item .env.example .env
+
+GEMINI_API_KEY=sua_chave_aqui
 PORT=3002
 AI_PROVIDER=gemini</pre>
             </section>
@@ -251,29 +254,30 @@ AI_PROVIDER=gemini</pre>
                 Este e o backend que o site usa por padrao. Se for a primeira vez, instale as
                 dependencias Python antes.
               </p>
-              <pre>pip install -r requirements.txt
+              <pre>cd server
+pip install -r requirements.txt
 python server.py</pre>
             </section>
 
             <section class="step">
               <div class="step-number">4</div>
-              <h3>Suba o frontend React</h3>
+              <h3>Suba o frontend web</h3>
               <p>
-                Em outro terminal, inicie o site. O Vite vai abrir o frontend e encaminhar as chamadas
-                <code>/api</code> para o backend.
+                Em outro terminal, configure o <code>web/.env.local</code> e inicie o site.
               </p>
-              <pre>npm --prefix react-app install
-npm --prefix react-app run dev</pre>
+              <pre>cd web
+Copy-Item .env.example .env.local
+pnpm install
+pnpm dev</pre>
             </section>
 
             <section class="step">
               <div class="step-number">5</div>
               <h3>Abra o navegador</h3>
               <p>
-                Com os dois processos ativos, abra o endereco do frontend. A conversa com a Gemini vai
-                acontecer pelo proxy do Vite.
+                Com os dois processos ativos, abra o endereco do frontend.
               </p>
-              <pre>http://localhost:5173</pre>
+              <pre>http://localhost:3000</pre>
             </section>
           </div>
         </article>
@@ -282,10 +286,10 @@ npm --prefix react-app run dev</pre>
           <section class="panel">
             <h2>Checklist rapido</h2>
             <ul>
-              <li>O arquivo <code>.env</code> existe na raiz do projeto.</li>
+              <li>O arquivo <code>server/.env</code> existe.</li>
               <li><code>GEMINI_API_KEY</code> esta preenchida.</li>
               <li>O backend responde em <code>http://localhost:3002/api/health</code>.</li>
-              <li>O frontend abre em <code>http://localhost:5173</code>.</li>
+              <li>O frontend abre em <code>http://localhost:3000</code>.</li>
               <li>O navegador tem permissao de microfone, se voce quiser usar voz.</li>
             </ul>
           </section>
@@ -305,7 +309,7 @@ npm --prefix react-app run dev</pre>
             <h2>Erros comuns</h2>
             <ul>
               <li><strong>GEMINI_API_KEY nao definido:</strong> falta configurar o <code>.env</code>.</li>
-              <li><strong>Porta em uso:</strong> ja existe outro processo ocupando <code>3002</code> ou <code>5173</code>.</li>
+              <li><strong>Porta em uso:</strong> ja existe outro processo ocupando <code>3002</code> ou <code>3000</code>.</li>
               <li><strong>Site abre sem responder:</strong> o frontend subiu, mas o backend nao.</li>
               <li><strong>Microfone indisponivel:</strong> o navegador ou o Windows nao liberou a captura.</li>
             </ul>
@@ -314,10 +318,10 @@ npm --prefix react-app run dev</pre>
           <section class="panel">
             <h2>Arquivos de referencia</h2>
             <ul>
-              <li><code>server.py</code>: backend principal em Python.</li>
-              <li><code>server.ts</code>: backend alternativo em TypeScript.</li>
-              <li><code>react-app/src/App.jsx</code>: interface principal.</li>
-              <li><code>.env.example</code>: modelo de configuracao.</li>
+              <li><code>server/server.py</code>: backend principal em Python.</li>
+              <li><code>server/server.ts</code>: backend alternativo em TypeScript.</li>
+              <li><code>web/app</code> e <code>web/src</code>: interface principal.</li>
+              <li><code>web/.env.example</code> e <code>server/.env.example</code>: modelos de configuracao.</li>
             </ul>
           </section>
         </aside>
@@ -325,7 +329,7 @@ npm --prefix react-app run dev</pre>
 
       <p class="footer-note">
         Sugestao de uso: abra este arquivo diretamente no navegador para consultar o tutorial sem
-        depender do sistema principal. Arquivo: <code>docs/tutorial-como-abrir-o-programa.html</code>.
+        depender do sistema principal. Arquivo: <code>docs/server/tutorial-como-abrir-o-programa.html</code>.
       </p>
     </main>
   </body>

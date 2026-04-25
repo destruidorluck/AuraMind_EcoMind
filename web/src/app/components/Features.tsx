@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useLanguage } from "../context/LanguageContext";
+import { resolveAssetUrl } from "@/lib/assets";
 import googleWorkspaceLogo from "../../imports/integrations/google-workspace.svg";
 import microsoft365Logo from "../../imports/integrations/microsoft-365.svg";
 import notionLogo from "../../imports/integrations/notion.svg";
@@ -428,7 +429,7 @@ export function Features() {
                 }`}
               >
                 <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-white p-2 shadow-sm">
-                  <img src={tool.logo} alt={`${tool.name} logo`} width={56} height={56} loading="lazy" className="h-full w-full object-contain" />
+                  <img src={resolveAssetUrl(tool.logo)} alt={`${tool.name} logo`} width={56} height={56} loading="lazy" className="h-full w-full object-contain" />
                 </div>
                 <p className={`text-sm font-semibold md:text-base ${isDarkMode ? "text-gray-100" : "text-gray-800"}`}>{tool.name}</p>
               </article>

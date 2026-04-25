@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useSpring, useTransform } from "motion/react";
 import { Sparkles, MousePointer2, Send, Mic, Volume2, VolumeX } from "lucide-react";
-import { Link } from "react-router";
+import { Link } from "@/next/react-router";
 import logoLight from "../../imports/logo-light.png";
 import logoDark from "../../imports/logo-dark.png";
 import aparelhoMetalico from "../../imports/aparelho-metalico.png";
@@ -30,6 +30,7 @@ import {
 } from "../services/voiceCapture";
 import { dispatchAuraMusicPlay, dispatchAuraMusicStop } from "../services/auraMusic";
 import { getAuraVisualState, resolveAuraStage } from "../services/auraVisualState";
+import { resolveAssetUrl } from "@/lib/assets";
 
 type Message = {
   role: "user" | "assistant";
@@ -98,7 +99,7 @@ export function Home() {
   );
   const [chatError, setChatError] = useState("");
   const [transcriptPreview, setTranscriptPreview] = useState("");
-  const [selectedProvider, setSelectedProvider] = useState<AuraProvider>(() => readStoredAuraProvider());
+  const [selectedProvider, setSelectedProvider] = useState<AuraProvider>(auraProviderOptions[0] || "gemini");
 
   useEffect(() => {
     setMessages((current) => {
@@ -122,6 +123,10 @@ export function Home() {
         : t("Conectando a Aura...", "Connecting to Aura...", "Conectando con Aura..."),
     );
   }, [locale]);
+
+  useEffect(() => {
+    setSelectedProvider(readStoredAuraProvider());
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -942,7 +947,7 @@ export function Home() {
                 }`}
             >
               <img
-                src={isDarkMode ? logoDark : logoLight}
+                src={resolveAssetUrl(isDarkMode ? logoDark : logoLight)}
                 className="w-16 min-[380px]:w-20 sm:w-24"
                 alt="Logo Auramind"
               />
@@ -1002,7 +1007,7 @@ export function Home() {
           >
             <div className="absolute h-[85%] w-[85%] rounded-full blur-[110px]" style={auraHeroGlowStyle} />
             <img
-              src={aparelhoMetalico}
+              src={resolveAssetUrl(aparelhoMetalico)}
               alt="Aparelho Eco Mind"
               className="relative z-10 h-auto w-full max-w-[270px] object-contain drop-shadow-[0_30px_70px_rgba(10,142,255,0.25)] min-[380px]:max-w-[320px] sm:max-w-[360px] md:max-w-[420px] min-[960px]:max-w-[480px] xl:max-w-[560px]"
             />
@@ -1038,7 +1043,7 @@ export function Home() {
           >
             <motion.div style={{ rotateY: rotation }} className="flex h-full w-full items-center justify-center">
               <img
-                src={aparelhoRoxo}
+                src={resolveAssetUrl(aparelhoRoxo)}
                 alt="Vista 360 do dispositivo Eco Mind"
                 className="pointer-events-none max-h-[90%] object-contain drop-shadow-[0_20px_50px_rgba(168,85,247,0.15)]"
               />

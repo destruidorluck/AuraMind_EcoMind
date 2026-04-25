@@ -1,4 +1,4 @@
-import { useSearchParams, Link } from "react-router";
+import { useSearchParams, Link } from "@/next/react-router";
 import { useEffect, useState } from "react";
 import {
   CreditCard,
@@ -13,6 +13,7 @@ import { useDarkMode } from "../context/DarkModeContext";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import logoAuraMind from "../../imports/logo-light.png";
+import { resolveAssetUrl } from "@/lib/assets";
 
 type PaymentMethod = "credit-card" | "pix" | "boleto";
 type PaymentPlatform = "mercadopago" | "stripe" | "paypal";
@@ -767,7 +768,7 @@ export function Checkout() {
 
               <div className="mb-6 text-center">
                 {/* Aqui está a correção do tamanho da logo do Aura Mind */}
-                <img src={logoAuraMind} alt="Aura Mind" className="w-full max-w-[10rem] md:max-w-[12rem] h-auto object-contain mx-auto mb-4" />
+                <img src={resolveAssetUrl(logoAuraMind)} alt="Aura Mind" className="w-full max-w-[10rem] md:max-w-[12rem] h-auto object-contain mx-auto mb-4" />
                 <p className={`text-sm ${isDarkMode ? "text-gray-400" : "text-slate-600"}`}>
                   {tr("A LUZ DO SEU PENSAMENTO", "THE LIGHT OF YOUR THOUGHT", "LA LUZ DE TU PENSAMIENTO")}
                 </p>

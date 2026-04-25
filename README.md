@@ -1,110 +1,137 @@
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=150&color=0:4b0082,100:00ffff&section=header"/>
+# AuraMind
 
-<div align="center">
+Monorepo do AuraMind com:
 
-# ✨ AuraMind Core
-### *Eco Mind: A Luz do Seu Pensamento*
+- frontend web em `web/` usando Next.js
+- backend principal em `server/server.py` usando Flask
+- backend alternativo em `server/server.ts`
+- documentacao em `docs/`
 
-Plataforma integrada de Inteligência Artificial e automação residencial, unificando hardware, software e experiência do usuário em um único ecossistema.
+## Estrutura rapida
 
-<p align="center">
-  <a href="#-tecnologias-e-ferramentas">Tecnologias</a> •
-  <a href="#-arquitetura-e-infraestrutura">Arquitetura</a> •
-  <a href="#-tutorial-de-inicialização">Como Iniciar</a> •
-  <a href="#-design-e-prototipagem">Design</a>
-</p>
+```text
+front_Aura_Mind/
+|- web/                  # frontend Next.js
+|- server/               # backend Python e alternativa Node/TS
+|- docs/                 # guias tecnicos e operacionais
+|- package.json          # scripts do monorepo
+|- requirements.txt      # proxy para server/requirements.txt
+`- render.yaml           # deploy do backend Python no Render
+```
 
-</div>
+## Como rodar localmente
 
----
+### 1. Instale as dependencias do frontend
 
-## 🛠️ Tecnologias e Ferramentas
-
-### **Software & Interface**
-<div align="left">
-  <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=react,vite,ts,tailwind,html,css,js" alt="Frontend Tech" />
-  </a>
-</div>
-
-### **Inteligência & Backend**
-<div align="left">
-  <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=python,flask,nodejs,supabase,gcp" alt="Backend Tech" />
-  </a>
- <img src="https://img.shields.io/badge/Google_Gemini_AI-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-</div>
-
-### **Hardware & IoT (Em breve)**
-<div align="left">
-  <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=cpp,arduino" alt="IoT Tech" />
-  </a>
-  <img src="https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white" alt="ESP32" />
-</div>
-
----
-
-## 🏗️ Arquitetura e Infraestrutura
-
-O AuraMind é construído sobre uma base moderna e escalável:
-- **Banco de Dados:** [Supabase](https://supabase.com/) para autenticação e persistência de dados em tempo real.
-- **Design:** Prototipado integralmente no **Figma**, focado em UX/UI intuitiva.
-- **Desenvolvimento:** Otimizado para **VS Code** com suporte total a **TypeScript**.
-
----
-
-## 🚀 Tutorial de Inicialização
-
-Siga os passos abaixo para rodar o projeto localmente.
-
-### 1️⃣ Preparação do Ambiente
-Abra o seu terminal na pasta raiz do projeto:
 ```bash
-cd c:\Users\LUCAS\Documents\Fatec\Aura\front_Aura_Mind
-2️⃣ Subindo o Backend (Cérebro da IA)
-Navegue até a pasta específica do servidor Python:
+pnpm install
+```
 
-Bash
-# Entre na pasta do backend
+### 2. Configure o backend Python
+
+Na pasta `server`, o arquivo usado pelo backend Python e `server/.env`.
+
+```bash
 cd server
-
-# Instale as dependências
-pip install -r requirements.txt
-
-# Inicie o servidor
+Copy-Item .env.example .env
+python -m pip install -r requirements.txt
 python server.py
-Certifique-se de ter o arquivo .env com sua GEMINI_API_KEY nesta pasta.
+```
 
-3️⃣ Subindo o Frontend (Interface Web)
-Abra um novo terminal na pasta raiz (front_Aura_Mind):
+O backend sobe em `http://localhost:3002`.
 
-Bash
-# Instale as dependências do React
-npm install
+### 3. Configure o frontend
 
-# Inicie o modo de desenvolvimento
-npm run dev
-4️⃣ Acesse a Plataforma
-Com ambos os terminais ativos:
-👉 Frontend: http://localhost:5173
+Em outro terminal:
 
-👉 Status do Backend: http://localhost:3002/api/health
+```bash
+cd web
+Copy-Item .env.example .env.local
+pnpm dev
+```
 
-🎨 Design e Prototipagem
-O AuraMind utiliza uma identidade visual futurista (roxo profundo e ciano neon).
+O frontend sobe em `http://localhost:3000`.
 
-[x] Interface Web: Totalmente responsiva com Tailwind CSS.
+### 4. Validacao rapida
 
-[x] Dashboards: Prontos para visualização de dados IoT.
+- site: `http://localhost:3000`
+- health do backend: `http://localhost:3002/api/health`
+- chat: `http://localhost:3000/chat`
 
-[x] Acessibilidade: Foco em redução de carga cognitiva.
+## Variaveis de ambiente
 
-✅ Checklist de Funcionamento
-[x] Arquivo .env configurado.
+### Frontend (`web/.env.local`)
 
-[x] Autenticação via Supabase ativa.
+Principais campos:
 
-[x] Backend Python operando na porta 3002.
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`
+- `NEXT_PUBLIC_AURAMIND_PROXY_TARGET`
 
-[x] Frontend React operando na porta 5173.
+`NEXT_PUBLIC_AURAMIND_PROXY_TARGET=http://localhost:3002` e o setup recomendado para desenvolvimento.
+
+### Backend (`server/.env`)
+
+Principais campos:
+
+- `GEMINI_API_KEY`
+- `OPENAI_API_KEY`
+- `LLAMA_API_KEY`
+- `RECAPTCHA_SECRET_KEY`
+- `PORT`
+- `AI_PROVIDER`
+
+## Scripts uteis
+
+Na raiz do repositorio:
+
+```bash
+pnpm dev            # frontend web
+pnpm build          # build do frontend web
+npm run server:py   # backend Python
+npm run server:ts   # backend Node/TypeScript
+```
+
+## `install_output.txt`
+
+O arquivo `server/install_output.txt` e apenas um registro de uma execucao de:
+
+```bash
+pip install -r requirements.txt
+```
+
+Ele serve para diagnostico rapido de ambiente, conferindo quais pacotes foram instalados e em qual interpretador Python. Ele:
+
+- nao e lido pelo projeto em runtime
+- nao e necessario para subir o backend
+- pode ser apagado e recriado sem impacto funcional
+
+## Problemas comuns
+
+### O backend sobe, mas o health mostra `gemini: false`
+
+Verifique:
+
+- se `server/.env` existe
+- se `GEMINI_API_KEY` esta preenchida
+- se o arquivo foi salvo em UTF-8 sem BOM
+
+### O VS Code mostra `Import "llama_api_client" could not be resolved`
+
+Isso normalmente significa que o interpretador selecionado no editor nao e o mesmo usado para rodar o backend. Instale `server/requirements.txt` no Python ativo do VS Code ou aponte o editor para o interpretador que ja possui os pacotes.
+
+### O frontend abre, mas o chat nao responde
+
+Verifique:
+
+- `http://localhost:3002/api/health`
+- `NEXT_PUBLIC_AURAMIND_PROXY_TARGET` no `web/.env.local`
+- se o backend Python esta rodando com o `server/.env` correto
+
+## Documentacao
+
+- [QUICKSTART.md](./QUICKSTART.md)
+- [server/README.md](./server/README.md)
+- [web/README.md](./web/README.md)
+- [docs/README.md](./docs/README.md)

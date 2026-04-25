@@ -604,9 +604,9 @@ const summarizeFeatureMap = (features: Record<string, boolean> | undefined) => {
 };
 
 const buildApiCandidates = () => {
-  const envBase = normalizeBaseUrl(import.meta.env.VITE_AURAMIND_API_URL || "");
-  const envMobileBase = normalizeBaseUrl(import.meta.env.VITE_AURAMIND_MOBILE_API_URL || "");
-  const envLegacyTsBase = normalizeBaseUrl(import.meta.env.VITE_AURAMIND_TS_API_URL || "");
+  const envBase = normalizeBaseUrl(process.env.NEXT_PUBLIC_AURAMIND_API_URL || "");
+  const envMobileBase = normalizeBaseUrl(process.env.NEXT_PUBLIC_AURAMIND_MOBILE_API_URL || "");
+  const envLegacyTsBase = normalizeBaseUrl(process.env.NEXT_PUBLIC_AURAMIND_TS_API_URL || "");
   const storedOverride = readStoredBackendOverride();
   const runtimeOverride = readGlobalBackendOverride();
   const isLocalHost = isLoopbackHost(window.location.hostname);

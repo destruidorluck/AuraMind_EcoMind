@@ -2,14 +2,7 @@
 
 ## Visao geral
 
-Para a Aura ficar mais proxima de uma assistente no estilo Alexa, o caminho mais pratico neste projeto nao e treinar um modelo do zero. O que foi iniciado aqui e uma base de:
-
-- conhecimento local editavel
-- conectores de API configuraveis
-- ferramentas internas para clima, horario e busca local
-- fallback inteligente quando a IA principal estiver indisponivel
-
-Isso permite evoluir a Aura aos poucos, adicionando informacoes e fontes de dados sem precisar mexer no modelo base toda vez.
+Neste projeto, "treinar a Aura" significa principalmente enriquecer contexto, conhecimento local e conectores de dados. O objetivo nao e treinar um modelo do zero, e sim melhorar a resposta da assistente com memoria e fontes controladas pelo projeto.
 
 ## Onde alimentar a Aura
 
@@ -17,9 +10,9 @@ Isso permite evoluir a Aura aos poucos, adicionando informacoes e fontes de dado
 
 Arquivo:
 
-`data/aura_knowledge.json`
+`server/data/aura_knowledge.json`
 
-Estrutura:
+Estrutura basica:
 
 ```json
 {
@@ -34,21 +27,19 @@ Estrutura:
 }
 ```
 
-Use essa base para colocar:
+Use para colocar:
 
-- descricoes do produto
-- argumentos comerciais
-- fluxo de atendimento
+- explicacoes do produto
 - FAQ
+- argumentos comerciais
 - instrucoes internas
-- explicacoes tecnicas
-- tom de marca
+- tom de voz da marca
 
 ### Conectores de API
 
 Arquivo:
 
-`data/aura_api_connectors.json`
+`server/data/aura_api_connectors.json`
 
 Estrutura basica:
 
@@ -72,34 +63,28 @@ Estrutura basica:
 }
 ```
 
-Voce pode criar conectores para:
+Use conectores para:
 
 - clima
 - noticias
 - agenda
 - ERP
 - CRM
-- banco de dados interno
-- documentacao
+- banco interno
 - automacao residencial
 
-## Endpoints de treinamento
+## Endpoints do brain
 
-### Status do brain
+### Status
 
 `GET /api/brain/status`
 
-Mostra quantidade de conhecimentos e conectores carregados.
+### Conhecimento
 
-### Listar conhecimento
+- `GET /api/brain/knowledge`
+- `POST /api/brain/knowledge`
 
-`GET /api/brain/knowledge`
-
-### Criar conhecimento
-
-`POST /api/brain/knowledge`
-
-Payload:
+Payload exemplo:
 
 ```json
 {
@@ -109,15 +94,13 @@ Payload:
 }
 ```
 
-### Listar conectores
+### Conectores
 
-`GET /api/brain/connectors`
+- `GET /api/brain/connectors`
+- `POST /api/brain/connectors`
+- `POST /api/brain/connectors/invoke`
 
-### Criar conector
-
-`POST /api/brain/connectors`
-
-Payload exemplo:
+Payload de conector:
 
 ```json
 {
@@ -135,34 +118,20 @@ Payload exemplo:
 }
 ```
 
-### Testar conector
-
-`POST /api/brain/connectors/invoke`
-
-Payload:
+Payload de teste:
 
 ```json
 {
   "connector_id": "wikipedia_summary_pt",
-  "query": "São Paulo"
+  "query": "Sao Paulo"
 }
 ```
 
-## Ferramentas internas ja iniciadas
-
-Hoje a Aura ja tem base para:
-
-- buscar conhecimento local
-- consultar clima atual por localidade
-- consultar horario por localidade
-- consultar estado do Home Assistant
-- responder com fallback local mais util quando o Gemini estiver sem cota
-
-## Como evoluir daqui
+## Evolucao recomendada
 
 ### Etapa 1
 
-Alimente `data/aura_knowledge.json` com o que a Aura precisa saber sobre:
+Popular `aura_knowledge.json` com:
 
 - produto
 - suporte
@@ -172,32 +141,25 @@ Alimente `data/aura_knowledge.json` com o que a Aura precisa saber sobre:
 
 ### Etapa 2
 
-Cadastre conectores de API para dados que mudam com o tempo:
+Popular `aura_api_connectors.json` com APIs que mudam no tempo:
 
 - clima
 - noticias
 - tarefas
 - agenda
-- estoque
 - chamados
 
 ### Etapa 3
 
-Depois que a base estiver boa, faz sentido adicionar:
+Quando a base estiver madura:
 
-- memoria de usuario
-- perfis por pessoa
-- logs de interacao
-- ranking de respostas mais usadas
-- embeddings e busca semantica
-- dashboard de administracao
+- memoria por usuario
+- ranking de respostas
+- busca semantica
+- painel administrativo
 
-## Importante
+## Cuidados
 
-Esse processo e mais proximo de construir um assistente com memoria, ferramentas e contexto do que de treinar um machine learning do zero.
-
-Se voce quiser, no proximo passo eu posso continuar com uma destas opcoes:
-
-1. Criar memoria por usuario para a Aura lembrar nome, preferencia e contexto.
-2. Criar um painel simples no frontend para cadastrar conhecimentos e APIs.
-3. Integrar uma API real de clima e noticias com respostas naturais.
+- salve os JSONs em UTF-8 sem BOM
+- teste conectores antes de habilitar
+- documente novas fontes de dados junto com a feature que as usa

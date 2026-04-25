@@ -1,49 +1,72 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+'use client'
 
-// 1. Definição da Tipagem (Combinando os dois códigos)
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
 interface ThemeContextType {
-  theme: 'light' | 'dark';
+  theme: "light" | "dark";
   isDarkMode: boolean;
   toggleTheme: () => void;
   toggleDarkMode: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+const DEFAULT_THEME = "dark";
 
-// 2. Provedor Unificado
+const readInitialTheme = (): "light" | "dark" => {
+  if (typeof window === "undefined") {
+    return DEFAULT_THEME;
+  }
+
+  const savedTheme = window.localStorage.getItem("theme");
+  if (savedTheme === "light" || savedTheme === "dark") {
+    return savedTheme;
+  }
+
+  const legacySaved = window.localStorage.getItem("darkMode");
+  if (legacySaved) {
+    return JSON.parse(legacySaved) ? "dark" : "light";
+  }
+
+  return DEFAULT_THEME;
+};
+
+const applyTheme = (theme: "light" | "dark") => {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+};
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  // Inicialização inteligente: tenta ler o novo formato, depois o antigo, ou define 'dark'
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme) return savedTheme as 'light' | 'dark';
+  const [theme, setTheme] = useState<"light" | "dark">(DEFAULT_THEME);
+  const [hasInitialized, setHasInitialized] = useState(false);
 
-    const legacySaved = localStorage.getItem('darkMode');
-    if (legacySaved) return JSON.parse(legacySaved) ? 'dark' : 'light';
-
-    return 'dark'; 
-  });
-
-  // Efeito para persistência e manipulação da classe no HTML
   useEffect(() => {
-    localStorage.setItem('theme', theme);
-    // Adiciona ou remove a classe .dark no <html> para o Tailwind/CSS funcionar
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
+    const initialTheme = readInitialTheme();
+    setTheme(initialTheme);
+    applyTheme(initialTheme);
+    setHasInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hasInitialized) {
+      return;
+    }
+
+    window.localStorage.setItem("theme", theme);
+    applyTheme(theme);
+  }, [hasInitialized, theme]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    setTheme((previous) => (previous === "light" ? "dark" : "light"));
   };
 
-  // Valor derivado para manter compatibilidade com o código 1
-  const isDarkMode = theme === 'dark';
+  const isDarkMode = theme === "dark";
 
   return (
-    <ThemeContext.Provider 
-      value={{ 
-        theme, 
-        isDarkMode, 
-        toggleTheme, 
-        toggleDarkMode: toggleTheme // A mesma função serve para ambos
+    <ThemeContext.Provider
+      value={{
+        theme,
+        isDarkMode,
+        toggleTheme,
+        toggleDarkMode: toggleTheme,
       }}
     >
       {children}
@@ -51,24 +74,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// 3. Exportações de compatibilidade (Aliases)
-// Isso evita que você precise renomear os componentes no seu App.tsx ou Main.tsx
 export const DarkModeProvider = ThemeProvider;
 
-// 4. Hooks customizados
 export function useTheme() {
   const context = useContext(ThemeContext);
   if (!context) {
-    throw new Error('useTheme must be used within ThemeProvider (or DarkModeProvider)');
+    throw new Error("useTheme must be used within ThemeProvider (or DarkModeProvider)");
   }
   return context;
 }
 
-// Mantendo o useDarkMode para não quebrar seus componentes atuais
 export function useDarkMode() {
   const context = useContext(ThemeContext);
   if (!context) {
-    throw new Error('useDarkMode must be used within DarkModeProvider (or ThemeProvider)');
+    throw new Error("useDarkMode must be used within DarkModeProvider (or ThemeProvider)");
   }
   return context;
 }

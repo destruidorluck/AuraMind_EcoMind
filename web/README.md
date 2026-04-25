@@ -1,30 +1,70 @@
+# AuraMind Web
 
-  # AuraMind Web
+Frontend principal do projeto em Next.js 16.
 
-  Frontend Vite + React do monorepo AuraMind.
+## Stack
 
-  ## Running the code
+- Next.js App Router
+- React
+- TypeScript
+- Tailwind CSS
+- Supabase
 
-  Run `pnpm install` from the repository root.
+## Como rodar
 
-  Run `pnpm dev` from the repository root, or `pnpm --dir web dev`.
+Da raiz do repositorio:
 
-  ## Gemini backend for chat
+```bash
+pnpm install
+pnpm dev
+```
 
-  The Home and Chat pages now call `/api/chat` with `provider: gemini`.
+Ou direto na pasta `web`:
 
-  To run the backend from the monorepo:
+```bash
+pnpm install
+pnpm dev
+```
 
-  1. Configure `server/.env` with `GEMINI_API_KEY` and the other providers you want to use.
-  2. Start one backend option:
-  - `npm run server:py`
-  - `npm run server:ts`
+O frontend sobe em `http://localhost:3000`.
 
-  Default backend URL is `http://localhost:3002`.
+## Arquivos de configuracao
 
-  ## Voice capture on other devices
+Crie `web/.env.local` com base em `web/.env.example`.
 
-  - AI voice output (`/api/tts`) works over local network.
-  - Microphone capture in browsers usually requires a secure context (HTTPS or localhost).
-  - On `http://192.168.x.x:5173`, text chat and TTS work, but mic capture may be blocked by the browser security policy.
-  
+Campos principais:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`
+- `NEXT_PUBLIC_AURAMIND_PROXY_TARGET=http://localhost:3002`
+
+## Integracao com o backend
+
+O frontend conversa com o backend Python em `http://localhost:3002`.
+
+Opcoes locais:
+
+- usar `NEXT_PUBLIC_AURAMIND_PROXY_TARGET=http://localhost:3002` para reescrever `/api/*`
+- deixar o fallback do cliente apontar direto para `localhost:3002`
+
+O endpoint de saude esperado e:
+
+```text
+http://localhost:3002/api/health
+```
+
+## Paginas principais
+
+- `/`
+- `/chat`
+- `/login`
+- `/registro`
+- `/conta`
+- `/planos`
+
+## Observacoes uteis
+
+- o favicon do site esta em `web/public/favicon.png`
+- captura de microfone em navegadores costuma exigir contexto seguro ou `localhost`
+- o chat depende do backend Python estar ativo
