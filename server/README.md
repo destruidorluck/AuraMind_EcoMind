@@ -1,6 +1,18 @@
-# AuraMind Server
+<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=150&color=0:050816,45:13213d,72:4b0082,100:00ffff&section=header&text=AuraMind%20Server&fontColor=ffffff&fontSize=34&fontAlignY=38&desc=Python%20Flask%20backend%20with%20AI,%20voice%20and%20automation&descAlignY=60"/>
 
-Backend principal do projeto em Python/Flask, com alternativa em TypeScript/Express.
+<div align="center">
+
+## Backend principal do projeto
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3.x-111827?style=for-the-badge&logo=python&logoColor=00FFFF" alt="Python" />
+  <img src="https://img.shields.io/badge/Flask-API-0F172A?style=for-the-badge&logo=flask&logoColor=white" alt="Flask" />
+  <img src="https://img.shields.io/badge/Gemini-Primary-4B0082?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Gemini" />
+  <img src="https://img.shields.io/badge/Render-Deploy-062B2B?style=for-the-badge&logo=render&logoColor=46E3B7" alt="Render" />
+  <img src="https://img.shields.io/badge/Port-3002-001B2E?style=for-the-badge&logo=socketdotio&logoColor=00D9FF" alt="Port 3002" />
+</p>
+
+</div>
 
 ## O que esta aqui
 
@@ -9,11 +21,13 @@ Backend principal do projeto em Python/Flask, com alternativa em TypeScript/Expr
 - `data/`: base local de conhecimento e conectores
 - `requirements.txt`: dependencias Python
 - `.env.example`: template de configuracao
-- `install_output.txt`: log auxiliar de uma instalacao de dependencias
+- `install_output.txt`: log auxiliar de instalacao
 
-## Como rodar o backend Python
+## Como Rodar
 
-O `server.py` le configuracao de `server/.env`.
+### Backend Python
+
+`server.py` le configuracao de `server/.env`.
 
 ```bash
 Copy-Item .env.example .env
@@ -21,39 +35,45 @@ python -m pip install -r requirements.txt
 python server.py
 ```
 
-Ou, a partir da raiz do monorepo:
+Ou, a partir da raiz:
 
 ```bash
 npm run server:py
 ```
 
-O backend sobe em `http://localhost:3002`.
-
-## Como rodar o backend TypeScript
+### Backend TypeScript
 
 ```bash
 npm install
 npm run backend:ts
 ```
 
-## Endpoints principais
+## Endpoints Principais
 
-- `GET /api/health`
-- `POST /api/chat`
-- `POST /api/transcribe`
-- `POST /api/tts`
-- `GET /api/music/status`
-- `POST /api/music/next`
-- `GET /api/music/spotify/login`
-- `GET /api/music/spotify/callback`
-- `GET /api/brain/status`
-- `GET /api/brain/knowledge`
-- `POST /api/brain/knowledge`
-- `GET /api/brain/connectors`
-- `POST /api/brain/connectors`
-- `POST /api/brain/connectors/invoke`
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Core</h3>
+      <ul>
+        <li><code>GET /api/health</code></li>
+        <li><code>POST /api/chat</code></li>
+        <li><code>POST /api/transcribe</code></li>
+        <li><code>POST /api/tts</code></li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Brain & Music</h3>
+      <ul>
+        <li><code>GET /api/brain/status</code></li>
+        <li><code>POST /api/brain/connectors/invoke</code></li>
+        <li><code>GET /api/music/status</code></li>
+        <li><code>POST /api/music/next</code></li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-## Providers suportados
+## Providers Suportados
 
 ### Chat
 
@@ -73,9 +93,9 @@ npm run backend:ts
 - `gemini`
 - `openai`
 
-## Variaveis de ambiente
+## Ambiente
 
-Campos principais:
+### Campos principais
 
 - `GEMINI_API_KEY`
 - `OPENAI_API_KEY`
@@ -87,7 +107,7 @@ Campos principais:
 - `AURA_KNOWLEDGE_FILE`
 - `AURA_API_CONNECTORS_FILE`
 
-Campos adicionais:
+### Campos adicionais
 
 - `LLAMA_API_BASE_URL`
 - `LLAMA_MODEL`
@@ -103,11 +123,11 @@ Campos adicionais:
 
 ## `install_output.txt`
 
-`install_output.txt` e apenas uma captura do console de uma execucao de `pip install -r requirements.txt`. Ele serve para:
+`install_output.txt` e uma captura do console de `pip install -r requirements.txt`. Ele serve para:
 
-- auditoria rapida de dependencias instaladas
+- auditar dependencias instaladas
 - comparar ambientes Python
-- confirmar se um pacote ja existia no sistema
+- lembrar em qual interpretador um pacote apareceu
 
 Ele nao e importado pelo backend e pode ser removido sem quebrar nada.
 
@@ -115,29 +135,25 @@ Ele nao e importado pelo backend e pode ser removido sem quebrar nada.
 
 ### `llama_api_client` nao encontrado no editor
 
-O backend carrega o SDK do Llama de forma tolerante, mas o seu editor ainda depende do interpretador configurado. Se o Pylance reclamar, instale `requirements.txt` no Python selecionado no VS Code.
+O backend carrega o SDK do Llama de forma tolerante, mas o editor depende do interpretador configurado. Se o Pylance reclamar, alinhe o Python do VS Code com o ambiente correto.
 
-### `api/health` mostra `gemini: false`
+### `gemini: false` em `/api/health`
 
-Verifique:
-
-- se `server/.env` existe
-- se `GEMINI_API_KEY` esta preenchida
-- se o arquivo esta em UTF-8 sem BOM
+- valide `server/.env`
+- confira `GEMINI_API_KEY`
+- salve o arquivo sem BOM UTF-8
 
 ### Falha ao ler `aura_knowledge.json`
 
-Se aparecer erro de BOM ao subir o backend, salve `server/data/aura_knowledge.json` em UTF-8 sem BOM.
+Salve `server/data/aura_knowledge.json` em UTF-8 sem BOM.
 
 ### Frontend abriu, mas o chat falha
 
-Verifique:
+- abra `http://localhost:3002/api/health`
+- confira se o provider desejado aparece como `true`
+- confirme que o frontend esta apontando para `3002`
 
-- `http://localhost:3002/api/health`
-- se o provider desejado aparece como `true`
-- se o frontend esta apontando para a `3002`
-
-## Deploy no Render
+## Deploy
 
 Este repositorio suporta deploy do backend Python com:
 
@@ -146,4 +162,6 @@ Este repositorio suporta deploy do backend Python com:
 - `buildCommand: pip install -r requirements.txt`
 - `startCommand: gunicorn server:app --bind 0.0.0.0:$PORT`
 
-O `requirements.txt` na raiz do monorepo existe apenas para redirecionar builds baseados na raiz para `server/requirements.txt`.
+O `requirements.txt` na raiz existe apenas para redirecionar builds baseados na raiz para `server/requirements.txt`.
+
+<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=120&color=0:00ffff,35:4b0082,70:13213d,100:050816&section=footer"/>
