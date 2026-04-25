@@ -1,6 +1,7 @@
 flask
 flask-cors
 google-genai
+llama-api-client
 openai
 openai-whisper
 python-dotenv
