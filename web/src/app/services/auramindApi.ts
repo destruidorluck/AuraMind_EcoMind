@@ -1,6 +1,12 @@
-﻿export type AuraRole = "user" | "assistant";
-export type AuraProvider = "gemini" | "llama";
-export type AuraMusicAction = "play" | "stop";
+import {
+  readAuraMusicClientContext,
+  type AuraMusicAction,
+  type AuraMusicClientContext,
+  type AuraMusicPayload,
+} from "./auraMusic";
+
+export type AuraRole = "user" | "assistant";
+export type AuraProvider = "gemini" | "groq" | "openai" | "llama";
 
 export type AuraMessage = {
   role: AuraRole;
@@ -13,26 +19,14 @@ type AuraMusicResponsePayload = {
   autoplay?: boolean;
   radio_mode?: boolean;
   video_id?: string;
+  audio_url?: string;
+  audioUrl?: string;
   youtube_url?: string;
   spotify_url?: string;
   title?: string;
   artist?: string;
   thumbnail_url?: string;
   search_query?: string;
-};
-
-export type AuraMusicPayload = {
-  action: AuraMusicAction;
-  source: string;
-  autoplay: boolean;
-  radioMode: boolean;
-  videoId: string;
-  youtubeUrl: string;
-  spotifyUrl: string;
-  title: string;
-  artist: string;
-  thumbnailUrl: string;
-  searchQuery: string;
 };
 
 type AuraChatRequest = {
@@ -101,9 +95,11 @@ export type AuraHealthResult = {
   diagnostics: string[];
 };
 
-export const auraProviderOptions: AuraProvider[] = ["gemini", "llama"];
+export const auraProviderOptions: AuraProvider[] = ["gemini", "groq", "openai", "llama"];
 export const auraProviderLabels: Record<AuraProvider, string> = {
   gemini: "Gemini",
+  groq: "Groq",
+  openai: "OpenAI",
   llama: "Llama",
 };
 
@@ -129,6 +125,7 @@ export type AuraClientContext = {
   local_time_24h: string;
   utc_offset_min: number;
   weather?: AuraClientWeatherContext;
+  music?: AuraMusicClientContext;
 };
 
 const DEFAULT_PROVIDER: AuraProvider = "gemini";
@@ -169,12 +166,26 @@ const TRANSCRIBE_PROVIDER_PLAN = ["whisper_local", "auto", "openai", "gemini"] a
 const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
 const normalizeErrorMessage = (value: unknown) => String(value || "").replace(/\s+/g, " ").trim();
 export const normalizeAuraProvider = (value: unknown): AuraProvider =>
-  String(value || "").trim().toLowerCase() === "llama" ? "llama" : "gemini";
+  String(value || "").trim().toLowerCase() === "llama"
+    ? "llama"
+    : String(value || "").trim().toLowerCase() === "groq"
+      ? "groq"
+    : String(value || "").trim().toLowerCase() === "openai"
+      ? "openai"
+      : "gemini";
+
+const normalizeAuraMusicAction = (value: unknown): AuraMusicAction => {
+  const normalized = String(value || "play").trim().toLowerCase();
+  if (normalized === "stop" || normalized === "next" || normalized === "previous") {
+    return normalized;
+  }
+  return "play";
+};
 
 const normalizeAuraMusicPayload = (payload: AuraMusicResponsePayload | null | undefined): AuraMusicPayload | null => {
-  const action = String(payload?.action || "play").trim().toLowerCase() === "stop" ? "stop" : "play";
+  const action = normalizeAuraMusicAction(payload?.action);
   const videoId = String(payload?.video_id || "").trim();
-  if (action !== "stop" && !videoId) return null;
+  if (action === "play" && !videoId) return null;
 
   return {
     action,
@@ -182,6 +193,7 @@ const normalizeAuraMusicPayload = (payload: AuraMusicResponsePayload | null | un
     autoplay: payload?.autoplay !== false,
     radioMode: payload?.radio_mode !== false,
     videoId,
+    audioUrl: String(payload?.audio_url || payload?.audioUrl || "").trim(),
     youtubeUrl: String(payload?.youtube_url || "").trim(),
     spotifyUrl: String(payload?.spotify_url || "").trim(),
     title: String(payload?.title || "").trim(),
@@ -208,6 +220,7 @@ export const writeStoredAuraProvider = (provider: AuraProvider) => {
 export const getAuraProviderLabel = (provider: string) => {
   const normalized = String(provider || "").trim().toLowerCase();
   if (normalized.includes("llama")) return "Llama";
+  if (normalized.includes("groq")) return "Groq";
   if (normalized.includes("openai")) return "OpenAI";
   if (normalized.includes("gemini")) return "Gemini";
   return "Aura";
@@ -225,6 +238,12 @@ const WEATHER_INTENT_TERMS = ["clima", "tempo", "temperatura", "chuva", "frio", 
 
 const isWeatherIntent = (normalizedMessage: string) =>
   WEATHER_INTENT_TERMS.some((term) => normalizedMessage.includes(term));
+
+const hasExplicitWeatherLocation = (message: string) => {
+  const normalized = normalizeIntentText(message);
+  if (!isWeatherIntent(normalized)) return false;
+  return /\b(em|no|na|para|de|do|da)\s+[a-z0-9 ]{3,}$/.test(normalized);
+};
 
 const weatherCodeToText = (code: number, locale = "pt-BR") => {
   const mappingPt: Record<number, string> = {
@@ -494,11 +513,16 @@ const buildClientContext = async (message: string, preferredLocale?: string): Pr
     utc_offset_min: -now.getTimezoneOffset(),
   };
 
-  if (isWeatherIntent(normalizedMessage)) {
+  if (isWeatherIntent(normalizedMessage) && !hasExplicitWeatherLocation(message)) {
     const weatherContext = await collectBrowserWeatherContext(locale);
     if (weatherContext) {
       context.weather = weatherContext;
     }
+  }
+
+  const musicContext = readAuraMusicClientContext();
+  if (musicContext) {
+    context.music = musicContext;
   }
 
   return context;
@@ -577,7 +601,7 @@ const readGlobalBackendOverride = () => {
   }
 };
 
-const toPublicBaseUrl = (baseUrl: string) =>
+export const toPublicBaseUrl = (baseUrl: string) =>
   baseUrl === SAME_ORIGIN_SENTINEL ? "same-origin" : baseUrl;
 
 export function setAuraBackendOverride(baseUrl: string) {
@@ -603,7 +627,7 @@ const summarizeFeatureMap = (features: Record<string, boolean> | undefined) => {
   return active.length ? `Recursos ativos: ${active.join(", ")}` : "Sem recursos de IA ativos.";
 };
 
-const buildApiCandidates = () => {
+export const buildApiCandidates = () => {
   const envBase = normalizeBaseUrl(process.env.NEXT_PUBLIC_AURAMIND_API_URL || "");
   const envMobileBase = normalizeBaseUrl(process.env.NEXT_PUBLIC_AURAMIND_MOBILE_API_URL || "");
   const envLegacyTsBase = normalizeBaseUrl(process.env.NEXT_PUBLIC_AURAMIND_TS_API_URL || "");
@@ -627,18 +651,31 @@ const buildApiCandidates = () => {
   return [...new Set(candidates)];
 };
 
-const buildEndpointUrl = (baseUrl: string, path: string) => {
+export const buildEndpointUrl = (baseUrl: string, path: string) => {
   if (baseUrl === SAME_ORIGIN_SENTINEL || !baseUrl) return path;
   return `${baseUrl}${path}`;
 };
 
-const fetchWithTimeout = async (url: string, init: RequestInit, timeoutMs: number) => {
+const isNgrokUrl = (url: string) => {
+  try {
+    return new URL(url, window.location.origin).hostname.includes("ngrok");
+  } catch {
+    return false;
+  }
+};
+
+export const fetchWithTimeout = async (url: string, init: RequestInit, timeoutMs: number) => {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  const headers = new Headers(init.headers || {});
+  if (isNgrokUrl(url)) {
+    headers.set("ngrok-skip-browser-warning", "true");
+  }
 
   try {
     return await fetch(url, {
       ...init,
+      headers,
       signal: controller.signal,
     });
   } finally {

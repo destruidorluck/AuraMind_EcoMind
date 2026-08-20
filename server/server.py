@@ -17,12 +17,13 @@ import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
+from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, Response, jsonify, redirect, request
+from flask import Flask, Response, has_request_context, jsonify, redirect, request
 from flask.typing import ResponseReturnValue
 from flask_cors import CORS
 from google import genai
@@ -64,6 +65,13 @@ except Exception as llama_import_error:
     LlamaAPIClient = None
     LLAMA_API_IMPORT_ERROR = str(llama_import_error)
 
+try:
+    Groq = getattr(import_module("groq"), "Groq")
+    GROQ_IMPORT_ERROR = ""
+except Exception as groq_import_error:
+    Groq = None
+    GROQ_IMPORT_ERROR = str(groq_import_error)
+
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 load_dotenv()
@@ -73,6 +81,11 @@ CORS(app)
 
 PORT = int(os.getenv("PORT", "3002"))
 DEFAULT_PROVIDER = os.getenv("AI_PROVIDER", "gemini").strip().lower()
+AURA_PROVIDER_ORDER_RAW = os.getenv("AURA_PROVIDER_ORDER", "gemini,groq,openai,llama,local").strip()
+AURA_NEWS_DEFAULT_QUERY = os.getenv("AURA_NEWS_DEFAULT_QUERY", "Brasil").strip() or "Brasil"
+AURA_NEWS_CACHE_TTL_SECONDS = int(os.getenv("AURA_NEWS_CACHE_TTL_SECONDS", "300") or "300")
+AURA_NEWS_STALE_TTL_SECONDS = int(os.getenv("AURA_NEWS_STALE_TTL_SECONDS", "3600") or "3600")
+GDELT_MIN_INTERVAL_SECONDS = float(os.getenv("GDELT_MIN_INTERVAL_SECONDS", "5.2") or "5.2")
 RECAPTCHA_SECRET_KEY = os.getenv("RECAPTCHA_SECRET_KEY", "").strip()
 try:
     _recaptcha_min_score_raw = float(os.getenv("RECAPTCHA_MIN_SCORE", "0.5") or "0.5")
@@ -98,6 +111,11 @@ LLAMA_MODEL = os.getenv("LLAMA_MODEL", "Llama-3.3-8B-Instruct").strip()
 LLAMA_TEMPERATURE = float(os.getenv("LLAMA_TEMPERATURE", "0.7") or "0.7")
 LLAMA_MAX_OUTPUT_TOKENS = int(os.getenv("LLAMA_MAX_OUTPUT_TOKENS", "350") or "350")
 
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+GROQ_TEMPERATURE = float(os.getenv("GROQ_TEMPERATURE", "0.6") or "0.6")
+GROQ_MAX_COMPLETION_TOKENS = int(os.getenv("GROQ_MAX_COMPLETION_TOKENS", "700") or "700")
+
 EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "pt-BR-FranciscaNeural").strip()
 EDGE_TTS_RATE = os.getenv("EDGE_TTS_RATE", "-4%").strip()
 EDGE_TTS_PITCH = os.getenv("EDGE_TTS_PITCH", "+0Hz").strip()
@@ -107,6 +125,7 @@ ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM").s
 
 HOME_ASSISTANT_URL = os.getenv("HOME_ASSISTANT_URL", "").strip().rstrip("/")
 HOME_ASSISTANT_TOKEN = os.getenv("HOME_ASSISTANT_TOKEN", "").strip()
+HOME_ASSISTANT_LIGHT_ENTITY = os.getenv("HOME_ASSISTANT_LIGHT_ENTITY", "").strip()
 HOME_ASSISTANT_VERIFY_SSL = os.getenv("HOME_ASSISTANT_VERIFY_SSL", "true").strip().lower() not in {
     "0",
     "false",
@@ -123,6 +142,19 @@ SPOTIFY_SCOPES = os.getenv(
 SPOTIFY_MARKET = os.getenv("SPOTIFY_MARKET", "BR").strip().upper() or "BR"
 SPOTIFY_POST_AUTH_REDIRECT = os.getenv("SPOTIFY_POST_AUTH_REDIRECT", "").strip()
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
+YOUTUBE_RELATED_SEARCH_ENABLED = os.getenv("YOUTUBE_RELATED_SEARCH_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+YOUTUBE_RELATED_FAILURE_TTL_SECONDS = 60 * 30
+YOUTUBE_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YOUTUBE_AUDIO_STREAM_CACHE_TTL_SECONDS = int(os.getenv("YOUTUBE_AUDIO_STREAM_CACHE_TTL_SECONDS", "900") or "900")
+YOUTUBE_AUDIO_FAILURE_CACHE_TTL_SECONDS = int(
+    os.getenv("YOUTUBE_AUDIO_FAILURE_CACHE_TTL_SECONDS", "120") or "120"
+)
+AURA_PUBLIC_BASE_URL = os.getenv("AURA_PUBLIC_BASE_URL", "").strip().rstrip("/")
 
 TRANSKRIPTOR_API_KEY = os.getenv("TRANSKRIPTOR_API_KEY", "").strip()
 TRANSKRIPTOR_LANGUAGE = os.getenv("TRANSKRIPTOR_LANGUAGE", "pt-BR").strip()
@@ -173,6 +205,13 @@ SPOTIFY_USER_TOKEN_CACHE: dict[str, Any] = {
     "expires_at": 0.0,
 }
 SPOTIFY_OAUTH_STATE_CACHE: dict[str, dict[str, Any]] = {}
+YOUTUBE_RELATED_FAILURE_CACHE: dict[str, float] = {}
+YOUTUBE_AUDIO_STREAM_CACHE: dict[str, dict[str, Any]] = {}
+YOUTUBE_AUDIO_FAILURE_CACHE: dict[str, dict[str, Any]] = {}
+NEWS_LOOKUP_CACHE: dict[str, dict[str, Any]] = {}
+NEWS_LOOKUP_LOCK = threading.Lock()
+MUSIC_AUDIO_LOCK = threading.Lock()
+GDELT_THROTTLE_STATE = {"last_call_at": 0.0}
 
 IDIOMA_CONFIGURADO = os.getenv("AURA_CONFIGURED_LANGUAGE", "Portugues do Brasil").strip() or "Portugues do Brasil"
 
@@ -199,6 +238,9 @@ COMPREENSÃO E CONTEXTO:
 - Deduza intencoes reais em pedidos indiretos e tolere pequenos erros de transcricao.
 - Use o historico recente para resolver referencias como "ela", "isso", "ali" e "de novo".
 - Quando houver ferramenta util (foco, reuniao, luz ou casa inteligente), use para estruturar melhor a resposta.
+- A base local e os conectores sao apoio, nao limite. Se nao houver dado local relevante, responda normalmente usando conhecimento geral.
+- Nao diga que houve erro, problema tecnico, falha de busca ou falta de informacoes na base local quando a pergunta puder ser respondida por conhecimento geral.
+- So mencione indisponibilidade de ferramenta externa quando o usuario pedir explicitamente uma consulta externa ou dado em tempo real e essa consulta falhar.
 """.strip()
 
 VOICE_PROMPT = f"""
@@ -255,6 +297,10 @@ AURA_API_CONNECTORS_FILE = resolve_env_path(
     os.getenv("AURA_API_CONNECTORS_FILE", "data/aura_api_connectors.json"),
     "data/aura_api_connectors.json",
 )
+AURA_MEMORY_FILE = resolve_env_path(
+    os.getenv("AURA_MEMORY_FILE", "data/aura_memory.json"),
+    "data/aura_memory.json",
+)
 
 
 def normalize_locale_code(raw_locale: Any) -> str:
@@ -274,8 +320,21 @@ def resolve_response_locale(client_context: dict[str, Any] | None, payload_local
     return "pt-BR"
 
 
+def is_configured_secret(value: Any) -> bool:
+    normalized = str(value or "").strip()
+    if not normalized:
+        return False
+    lowered = normalized.lower()
+    return not (
+        lowered.startswith("your_")
+        or lowered.startswith("seu_")
+        or lowered.startswith("sua_")
+        or lowered in {"changeme", "change_me", "example", "placeholder"}
+    )
+
+
 def spotify_configured() -> bool:
-    return bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)
+    return is_configured_secret(SPOTIFY_CLIENT_ID) and is_configured_secret(SPOTIFY_CLIENT_SECRET)
 
 
 def spotify_oauth_configured() -> bool:
@@ -288,7 +347,7 @@ def spotify_user_authenticated() -> bool:
 
 
 def youtube_configured() -> bool:
-    return bool(YOUTUBE_API_KEY)
+    return is_configured_secret(YOUTUBE_API_KEY)
 
 
 def music_search_configured() -> bool:
@@ -555,7 +614,7 @@ def extract_youtube_video_payload(item: Any) -> dict[str, Any] | None:
     raw_snippet = item.get("snippet")
     snippet: dict[str, Any] = raw_snippet if isinstance(raw_snippet, dict) else {}
     video_id = str(item_id.get("videoId") or "").strip()
-    if not video_id:
+    if not is_valid_youtube_video_id(video_id):
         return None
 
     raw_thumbnails = snippet.get("thumbnails")
@@ -570,6 +629,8 @@ def extract_youtube_video_payload(item: Any) -> dict[str, Any] | None:
     return {
         "video_id": video_id,
         "youtube_url": f"https://www.youtube.com/watch?v={video_id}",
+        "audio_url": build_music_audio_url(video_id),
+        "audioUrl": build_music_audio_url(video_id),
         "title": clean_text(html.unescape(str(snippet.get("title") or ""))),
         "channel_title": clean_text(html.unescape(str(snippet.get("channelTitle") or ""))),
         "thumbnail_url": thumbnail_url,
@@ -596,6 +657,154 @@ def normalize_music_video_id_list(raw_value: Any) -> list[str]:
         seen.add(candidate)
         normalized_ids.append(candidate)
     return normalized_ids
+
+
+def is_valid_youtube_video_id(video_id: str) -> bool:
+    return bool(YOUTUBE_VIDEO_ID_PATTERN.match(clean_text(video_id)))
+
+
+def build_absolute_backend_url(path: str) -> str:
+    normalized_path = "/" + str(path or "").lstrip("/")
+    if AURA_PUBLIC_BASE_URL:
+        return f"{AURA_PUBLIC_BASE_URL}{normalized_path}"
+    if has_request_context():
+        forwarded_host = clean_text(request.headers.get("X-Forwarded-Host")).split(",", 1)[0].strip()
+        forwarded_proto = clean_text(request.headers.get("X-Forwarded-Proto")).split(",", 1)[0].strip().lower()
+        host = forwarded_host or clean_text(request.host)
+        scheme = forwarded_proto or clean_text(request.scheme).lower() or "http"
+        if "ngrok-free." in host.lower():
+            scheme = "https"
+        return f"{scheme}://{host.rstrip('/')}{normalized_path}"
+    return normalized_path
+
+
+def build_music_audio_url(video_id: str) -> str:
+    normalized_id = clean_text(video_id)
+    if not is_valid_youtube_video_id(normalized_id):
+        return ""
+    return build_absolute_backend_url(f"/api/music/audio/{normalized_id}")
+
+
+def get_cached_youtube_audio_stream(video_id: str) -> str:
+    with MUSIC_AUDIO_LOCK:
+        cached = YOUTUBE_AUDIO_STREAM_CACHE.get(video_id)
+        if not cached:
+            return ""
+        expires_at = float(cached.get("expires_at") or 0)
+        if expires_at <= time.time():
+            YOUTUBE_AUDIO_STREAM_CACHE.pop(video_id, None)
+            return ""
+        return clean_text(cached.get("url"))
+
+
+def cache_youtube_audio_stream(video_id: str, stream_url: str) -> None:
+    if not video_id or not stream_url:
+        return
+    with MUSIC_AUDIO_LOCK:
+        YOUTUBE_AUDIO_FAILURE_CACHE.pop(video_id, None)
+        YOUTUBE_AUDIO_STREAM_CACHE[video_id] = {
+            "url": stream_url,
+            "expires_at": time.time() + YOUTUBE_AUDIO_STREAM_CACHE_TTL_SECONDS,
+        }
+
+
+def get_cached_youtube_audio_failure(video_id: str) -> str:
+    with MUSIC_AUDIO_LOCK:
+        cached = YOUTUBE_AUDIO_FAILURE_CACHE.get(video_id)
+        if not cached:
+            return ""
+        if float(cached.get("expires_at") or 0) <= time.time():
+            YOUTUBE_AUDIO_FAILURE_CACHE.pop(video_id, None)
+            return ""
+        return clean_text(cached.get("error"))
+
+
+def cache_youtube_audio_failure(video_id: str, error: Any) -> None:
+    message = clean_text(error) or "Nao foi possivel resolver o audio agora."
+    with MUSIC_AUDIO_LOCK:
+        YOUTUBE_AUDIO_FAILURE_CACHE[video_id] = {
+            "error": message,
+            "expires_at": time.time() + YOUTUBE_AUDIO_FAILURE_CACHE_TTL_SECONDS,
+        }
+
+
+def resolve_youtube_audio_stream_url(video_id: str, *, force_refresh: bool = False) -> str:
+    normalized_id = clean_text(video_id)
+    if not is_valid_youtube_video_id(normalized_id):
+        raise ValueError("video_id invalido.")
+
+    if force_refresh:
+        with MUSIC_AUDIO_LOCK:
+            YOUTUBE_AUDIO_STREAM_CACHE.pop(normalized_id, None)
+            YOUTUBE_AUDIO_FAILURE_CACHE.pop(normalized_id, None)
+
+    cached_url = get_cached_youtube_audio_stream(normalized_id)
+    if cached_url:
+        return cached_url
+    cached_error = get_cached_youtube_audio_failure(normalized_id)
+    if cached_error:
+        raise RuntimeError(cached_error)
+
+    try:
+        yt_dlp = import_module("yt_dlp")
+    except ImportError as error:
+        raise RuntimeError("yt-dlp nao esta instalado no backend. Instale as dependencias do server/requirements.txt.") from error
+
+    try:
+        source_url = f"https://www.youtube.com/watch?v={normalized_id}"
+        ydl_options = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "format": "bestaudio/best",
+            "noplaylist": True,
+        }
+        with yt_dlp.YoutubeDL(ydl_options) as ydl:
+            info = ydl.extract_info(source_url, download=False)
+
+        direct_url = clean_text(info.get("url") if isinstance(info, dict) else "")
+        formats = info.get("formats") if isinstance(info, dict) else None
+        if isinstance(formats, list):
+            audio_formats = [
+                item
+                for item in formats
+                if isinstance(item, dict)
+                and clean_text(item.get("url"))
+                and clean_text(item.get("vcodec")) in {"", "none"}
+            ]
+            if audio_formats:
+                best = max(
+                    audio_formats,
+                    key=lambda item: float(item.get("abr") or item.get("tbr") or 0),
+                )
+                direct_url = clean_text(best.get("url")) or direct_url
+
+        if not direct_url or not direct_url.lower().startswith("https://"):
+            raise RuntimeError("Nao foi possivel resolver um stream de audio para esse video.")
+
+        cache_youtube_audio_stream(normalized_id, direct_url)
+        return direct_url
+    except Exception as error:
+        cache_youtube_audio_failure(normalized_id, error)
+        raise
+
+
+def related_youtube_search_blocked(video_id: str) -> bool:
+    # Evita repetir chamadas que o YouTube ja recusou para o mesmo video.
+    normalized_id = clean_text(video_id)
+    failed_at = YOUTUBE_RELATED_FAILURE_CACHE.get(normalized_id)
+    if not failed_at:
+        return False
+    if time.time() - failed_at > YOUTUBE_RELATED_FAILURE_TTL_SECONDS:
+        YOUTUBE_RELATED_FAILURE_CACHE.pop(normalized_id, None)
+        return False
+    return True
+
+
+def remember_related_youtube_failure(video_id: str) -> None:
+    normalized_id = clean_text(video_id)
+    if normalized_id:
+        YOUTUBE_RELATED_FAILURE_CACHE[normalized_id] = time.time()
 
 
 def search_youtube_video(
@@ -656,6 +865,13 @@ def search_related_youtube_video(
     seed_video_id = clean_text(current_video_id)
     if not seed_video_id:
         return None
+    if not YOUTUBE_RELATED_SEARCH_ENABLED:
+        return None
+    if not is_valid_youtube_video_id(seed_video_id):
+        remember_related_youtube_failure(seed_video_id)
+        return None
+    if related_youtube_search_blocked(seed_video_id):
+        return None
     if not youtube_configured():
         raise ValueError("YouTube API nao configurada no ambiente.")
 
@@ -678,6 +894,7 @@ def search_related_youtube_video(
         timeout=20,
     )
     if not response.ok:
+        remember_related_youtube_failure(seed_video_id)
         raise RuntimeError(f"Erro YouTube API (related): {response.status_code} {response.text}")
 
     payload = response.json()
@@ -736,6 +953,7 @@ def is_music_request_candidate(message: str) -> bool:
     terms = (
         "toca ",
         "toque ",
+        "to que ",
         "tocar ",
         "play ",
         "coloca ",
@@ -812,7 +1030,7 @@ def extract_music_intent_with_rules(message: str) -> dict[str, Any] | None:
         return None
 
     patterns = [
-        r"^(?:toca|toque|tocar|coloca|coloque|bota|botar|ponha|play)\s+(.+)$",
+        r"^(?:toca|toque|to\s+que|tocar|coloca|coloque|bota|botar|ponha|play)\s+(.+)$",
         r"^(?:quero ouvir|quero escutar|ouvir|escutar)\s+(.+)$",
     ]
     for pattern in patterns:
@@ -930,12 +1148,22 @@ def build_music_response_text(
     return f"Tocando {title}{f' de {artist}' if artist else ''} no YouTube agora."
 
 
+def localized_text(locale_code: str, *, pt: str, en: str, es: str) -> str:
+    locale = normalize_locale_code(locale_code)
+    if locale.startswith("en"):
+        return en
+    if locale.startswith("es"):
+        return es
+    return pt
+
+
 def build_music_stop_response_text(locale_code: str) -> str:
-    if locale_code.startswith("en"):
-        return "Music stopped. If you want, I can resume with similar tracks any time."
-    if locale_code.startswith("es"):
-        return "Musica detenida. Si quieres, vuelvo con pistas similares cuando me lo pidas."
-    return "Musica parada. Se quiser, eu retomo com faixas parecidas quando voce pedir."
+    return localized_text(
+        locale_code,
+        pt="Musica parada. Se quiser, eu retomo com faixas parecidas quando voce pedir.",
+        en="Music stopped. If you want, I can resume with similar tracks any time.",
+        es="Musica detenida. Si quieres, vuelvo con pistas similares cuando me lo pidas.",
+    )
 
 
 def build_music_error_text(locale_code: str, reason: str) -> str:
@@ -983,12 +1211,15 @@ def build_music_payload(
         or clean_text(fallback_artist)
         or youtube_artist
     )
+    audio_url = clean_text(youtube_video.get("audio_url")) or clean_text(youtube_video.get("audioUrl")) or build_music_audio_url(clean_text(youtube_video.get("video_id")))
     return {
         "action": "play",
         "source": "youtube",
         "autoplay": True,
         "radio_mode": bool(radio_mode),
         "video_id": clean_text(youtube_video.get("video_id")),
+        "audio_url": audio_url,
+        "audioUrl": audio_url,
         "youtube_url": clean_text(youtube_video.get("youtube_url")),
         "spotify_url": clean_text(track_payload.get("spotify_url")),
         "title": resolved_title,
@@ -1005,6 +1236,154 @@ def build_music_stop_payload() -> dict[str, Any]:
         "autoplay": False,
         "radio_mode": False,
     }
+
+
+def build_music_control_payload(action: str) -> dict[str, Any]:
+    return {
+        "action": action,
+        "source": "youtube",
+        "autoplay": True,
+        "radio_mode": True,
+    }
+
+
+def get_client_music_context(client_context: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(client_context, dict):
+        return {}
+    music_context = client_context.get("music")
+    return music_context if isinstance(music_context, dict) else {}
+
+
+def client_has_active_music(client_context: dict[str, Any] | None) -> bool:
+    music_context = get_client_music_context(client_context)
+    return bool(
+        music_context.get("active")
+        or music_context.get("is_playing")
+        or clean_text(music_context.get("video_id"))
+    )
+
+
+def client_has_previous_music(client_context: dict[str, Any] | None) -> bool:
+    return bool(get_client_music_context(client_context).get("has_previous"))
+
+
+def is_music_next_request_candidate(message: str, client_context: dict[str, Any] | None = None) -> bool:
+    normalized = normalize_intent_text(message)
+    if not normalized:
+        return False
+
+    normalized_command = normalized.strip(" [](){}.!?,;:")
+    if normalized_command in {"proxima", "proximo", "pula", "pule", "skip", "next"}:
+        return client_has_active_music(client_context)
+
+    exact_next_terms = (
+        "proxima musica",
+        "proxima faixa",
+        "musica seguinte",
+        "faixa seguinte",
+        "pular musica",
+        "pula musica",
+        "pule musica",
+        "pular a musica",
+        "pula a musica",
+        "pule a musica",
+        "pular para proxima",
+        "pula para proxima",
+        "pule para proxima",
+        "passa para a proxima",
+        "passar para a proxima",
+        "troca para a proxima",
+        "trocar para a proxima",
+        "skip",
+        "next",
+    )
+    if normalized_command in exact_next_terms:
+        return True
+
+    return bool(
+        re.search(
+            r"^(?:pula|pule|pular|passa|passar|troca|trocar|va|vai|ir|skip|next)\s+(?:para\s+)?(?:a\s+)?(?:proxima|seguinte)(?:\s+(?:musica|faixa))?$",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+    )
+
+
+def is_music_previous_request_candidate(message: str, client_context: dict[str, Any] | None = None) -> bool:
+    normalized = normalize_intent_text(message)
+    if not normalized:
+        return False
+    normalized_command = normalized.strip(" [](){}.!?,;:")
+
+    previous_terms = (
+        "musica anterior",
+        "faixa anterior",
+        "voltar musica",
+        "volta musica",
+        "volte musica",
+        "volta para musica anterior",
+        "voltar para musica anterior",
+        "volta para faixa anterior",
+        "voltar para faixa anterior",
+        "previous",
+        "back song",
+        "go back song",
+    )
+    if text_has_any(normalized, previous_terms):
+        return True
+
+    if normalized_command in {"voltar", "volta", "volte", "anterior", "previous", "back"} and client_has_active_music(client_context):
+        return True
+
+    return bool(
+        re.search(
+            r"\b(?:volta|volte|voltar|previous|back)\b.*\b(?:musica|faixa|som|anterior)\b",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+    )
+
+
+def build_music_next_response_text(locale_code: str, client_context: dict[str, Any] | None) -> str:
+    if not client_has_active_music(client_context):
+        return localized_text(
+            locale_code,
+            pt="Nao tem uma musica tocando agora. Me peca para tocar uma faixa primeiro.",
+            en="There is no music playing right now. Ask me to play a track first.",
+            es="No hay musica reproduciendose ahora. Pideme que toque una pista primero.",
+        )
+
+    return localized_text(
+        locale_code,
+        pt="Pulando para a proxima faixa.",
+        en="Skipping to the next track.",
+        es="Saltando a la siguiente pista.",
+    )
+
+
+def build_music_previous_response_text(locale_code: str, client_context: dict[str, Any] | None) -> str:
+    if not client_has_active_music(client_context):
+        return localized_text(
+            locale_code,
+            pt="Nao tem uma musica tocando agora. Me peca para tocar uma faixa primeiro.",
+            en="There is no music playing right now. Ask me to play a track first.",
+            es="No hay musica reproduciendose ahora. Pideme que toque una pista primero.",
+        )
+
+    if not client_has_previous_music(client_context):
+        return localized_text(
+            locale_code,
+            pt="Ainda nao tenho uma faixa anterior nesta sessao.",
+            en="I do not have a previous track in this session yet.",
+            es="Todavia no tengo una pista anterior en esta sesion.",
+        )
+
+    return localized_text(
+        locale_code,
+        pt="Voltando para a faixa anterior.",
+        en="Going back to the previous track.",
+        es="Volviendo a la pista anterior.",
+    )
 
 
 def resolve_music_playback(
@@ -1209,11 +1588,57 @@ Language: {language_line}
 
 
 def openai_enabled() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+    return is_configured_secret(os.getenv("OPENAI_API_KEY", ""))
 
 
 def llama_enabled() -> bool:
-    return bool(LLAMA_API_KEY and LLAMA_MODEL and LlamaAPIClient is not None)
+    return is_configured_secret(LLAMA_API_KEY) and bool(LLAMA_MODEL and LlamaAPIClient is not None)
+
+
+def groq_enabled() -> bool:
+    return is_configured_secret(GROQ_API_KEY) and bool(GROQ_MODEL and Groq is not None)
+
+
+def gemini_enabled() -> bool:
+    return is_configured_secret(os.getenv("GEMINI_API_KEY", "")) or is_configured_secret(os.getenv("GOOGLE_API_KEY", ""))
+
+
+def normalize_chat_provider_name(provider: Any) -> str:
+    normalized = str(provider or "").strip().lower()
+    return normalized if normalized in {"gemini", "openai", "llama", "groq", "local"} else ""
+
+
+def chat_provider_enabled(provider: str) -> bool:
+    if provider == "gemini":
+        return gemini_enabled()
+    if provider == "openai":
+        return openai_enabled()
+    if provider == "llama":
+        return llama_enabled()
+    if provider == "groq":
+        return groq_enabled()
+    return provider == "local"
+
+
+def resolve_chat_provider_order(requested_provider: str) -> list[str]:
+    # A ordem configurada tira a Aura da dependencia de um unico LLM.
+    candidates = [normalize_chat_provider_name(requested_provider)]
+    candidates.extend(
+        normalize_chat_provider_name(item)
+        for item in AURA_PROVIDER_ORDER_RAW.split(",")
+    )
+    candidates.extend(["gemini", "groq", "openai", "llama", "local"])
+
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for provider in candidates:
+        if not provider or provider in seen:
+            continue
+        seen.add(provider)
+        if chat_provider_enabled(provider):
+            ordered.append(provider)
+
+    return ordered or ["local"]
 
 
 def ensure_parent_directory(path: Path) -> None:
@@ -1346,6 +1771,7 @@ def default_connector_payload() -> dict[str, Any]:
                 "name": "Wikipedia Summary PT",
                 "description": "Busca resumos enciclopedicos em portugues.",
                 "enabled": True,
+                "intent": "reference",
                 "method": "GET",
                 "url": "https://pt.wikipedia.org/api/rest_v1/page/summary/{query}",
                 "headers": {
@@ -1360,6 +1786,7 @@ def default_connector_payload() -> dict[str, Any]:
                 "name": "Wikipedia Summary EN",
                 "description": "Fetches encyclopedia summaries in English.",
                 "enabled": True,
+                "intent": "reference",
                 "method": "GET",
                 "url": "https://en.wikipedia.org/api/rest_v1/page/summary/{query}",
                 "headers": {
@@ -1374,6 +1801,7 @@ def default_connector_payload() -> dict[str, Any]:
                 "name": "Wikipedia Summary ES",
                 "description": "Busca resumenes enciclopedicos en espanol.",
                 "enabled": True,
+                "intent": "reference",
                 "method": "GET",
                 "url": "https://es.wikipedia.org/api/rest_v1/page/summary/{query}",
                 "headers": {
@@ -1383,8 +1811,294 @@ def default_connector_payload() -> dict[str, Any]:
                 "extract_path": "extract",
                 "timeout_seconds": 15,
             },
+            {
+                "id": "wikipedia_search_pt",
+                "name": "Wikipedia Search PT",
+                "description": "Busca paginas da Wikipedia em portugues antes do resumo.",
+                "enabled": True,
+                "intent": "reference",
+                "method": "GET",
+                "url": "https://pt.wikipedia.org/w/rest.php/v1/search/page",
+                "headers": {
+                    "Accept": "application/json",
+                    "User-Agent": "AuraMind/1.0",
+                },
+                "params": {
+                    "q": "{query}",
+                    "limit": "5",
+                },
+                "query_template": "{query}",
+                "extract_path": "pages",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "wikidata_entity_search",
+                "name": "Wikidata Entity Search",
+                "description": "Busca entidades estruturadas no Wikidata.",
+                "enabled": True,
+                "intent": "structured_fact",
+                "method": "GET",
+                "url": "https://www.wikidata.org/w/api.php",
+                "headers": {
+                    "Accept": "application/json",
+                    "User-Agent": "AuraMind/1.0",
+                },
+                "params": {
+                    "action": "wbsearchentities",
+                    "search": "{query}",
+                    "language": "pt",
+                    "format": "json",
+                    "limit": "5",
+                },
+                "query_template": "{query}",
+                "extract_path": "search",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "brasilapi_cep_v2",
+                "name": "BrasilAPI CEP",
+                "description": "Consulta endereco brasileiro por CEP.",
+                "enabled": True,
+                "intent": "location",
+                "method": "GET",
+                "url": "https://brasilapi.com.br/api/cep/v2/{query}",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "brasilapi_ddd",
+                "name": "BrasilAPI DDD",
+                "description": "Consulta cidades brasileiras por DDD.",
+                "enabled": True,
+                "intent": "location",
+                "method": "GET",
+                "url": "https://brasilapi.com.br/api/ddd/v1/{query}",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "brasilapi_holidays",
+                "name": "BrasilAPI Feriados",
+                "description": "Consulta feriados nacionais do Brasil por ano.",
+                "enabled": True,
+                "intent": "holiday",
+                "method": "GET",
+                "url": "https://brasilapi.com.br/api/feriados/v1/{query}",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "nager_holidays",
+                "name": "Nager.Date Holidays",
+                "description": "Consulta feriados globais por ano e pais.",
+                "enabled": True,
+                "intent": "holiday",
+                "method": "GET",
+                "url": "https://date.nager.at/api/v3/PublicHolidays/{year}/{country}",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "open_meteo_air_quality",
+                "name": "Open-Meteo Air Quality",
+                "description": "Consulta qualidade do ar por latitude e longitude.",
+                "enabled": True,
+                "intent": "air_quality",
+                "method": "GET",
+                "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "latitude": "{latitude}",
+                    "longitude": "{longitude}",
+                    "current": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,us_aqi",
+                    "timezone": "auto",
+                },
+                "query_template": "{query}",
+                "extract_path": "current",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "frankfurter_currency",
+                "name": "Frankfurter Currency",
+                "description": "Consulta cambio basico sem chave.",
+                "enabled": True,
+                "intent": "currency",
+                "method": "GET",
+                "url": "https://api.frankfurter.app/latest",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "from": "{from}",
+                    "to": "{to}",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "tvmaze_show_search",
+                "name": "TVMaze Show Search",
+                "description": "Busca series, episodios e informacoes de programas de TV sem chave.",
+                "enabled": True,
+                "intent": "entertainment",
+                "method": "GET",
+                "url": "https://api.tvmaze.com/search/shows",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "q": "{query}",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "jikan_anime_search",
+                "name": "Jikan Anime Search",
+                "description": "Busca animes e mangas na base publica do MyAnimeList via Jikan.",
+                "enabled": True,
+                "intent": "entertainment",
+                "method": "GET",
+                "url": "https://api.jikan.moe/v4/anime",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "q": "{query}",
+                    "limit": "1",
+                },
+                "query_template": "{query}",
+                "extract_path": "data",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "jikan_character_search",
+                "name": "Jikan Character Search",
+                "description": "Busca personagens de anime e manga na base publica do MyAnimeList via Jikan.",
+                "enabled": True,
+                "intent": "entertainment",
+                "method": "GET",
+                "url": "https://api.jikan.moe/v4/characters",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "q": "{query}",
+                    "limit": "1",
+                },
+                "query_template": "{query}",
+                "extract_path": "data",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "steam_store_search",
+                "name": "Steam Store Search",
+                "description": "Busca jogos, precos e lancamentos publicos da Steam sem chave.",
+                "enabled": True,
+                "intent": "games",
+                "method": "GET",
+                "url": "https://store.steampowered.com/api/storesearch/",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "term": "{query}",
+                    "cc": "BR",
+                    "l": "portuguese",
+                },
+                "query_template": "{query}",
+                "extract_path": "items",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "dailymed_drug_names",
+                "name": "DailyMed Drug Names",
+                "description": "Busca nomes de medicamentos e bulas publicas do DailyMed para apoio seguro.",
+                "enabled": True,
+                "intent": "medicine",
+                "method": "GET",
+                "url": "https://dailymed.nlm.nih.gov/dailymed/services/v2/drugnames.json",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "drug_name": "{query}",
+                },
+                "query_template": "{query}",
+                "extract_path": "data",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "google_news_rss_search",
+                "name": "Google News RSS Search",
+                "description": "Fallback publico de noticias em RSS quando GDELT estiver limitado.",
+                "enabled": True,
+                "intent": "news",
+                "method": "GET",
+                "url": "https://news.google.com/rss/search",
+                "headers": {
+                    "Accept": "application/rss+xml",
+                    "User-Agent": "AuraMind/1.0",
+                },
+                "params": {
+                    "q": "{query}",
+                    "hl": "pt-BR",
+                    "gl": "BR",
+                    "ceid": "BR:pt-419",
+                },
+                "query_template": "{query}",
+                "extract_path": "",
+                "timeout_seconds": 15,
+            },
+            {
+                "id": "gdelt_news_search",
+                "name": "GDELT News Search",
+                "description": "Busca noticias recentes sem chave de API usando GDELT.",
+                "enabled": True,
+                "intent": "news",
+                "method": "GET",
+                "url": "https://api.gdeltproject.org/api/v2/doc/doc",
+                "headers": {
+                    "Accept": "application/json",
+                },
+                "params": {
+                    "query": "{query}",
+                    "mode": "ArtList",
+                    "format": "json",
+                    "maxrecords": "5",
+                    "sort": "HybridRel",
+                },
+                "query_template": "{query}",
+                "extract_path": "articles",
+                "timeout_seconds": 15,
+            },
         ]
     }
+
+
+def default_memory_payload() -> dict[str, Any]:
+    # Memoria local salva apenas preferencias/fatos explicitamente pedidos.
+    return {"entries": []}
 
 
 def ensure_brain_files() -> None:
@@ -1392,6 +2106,8 @@ def ensure_brain_files() -> None:
         save_json_file(AURA_KNOWLEDGE_FILE, default_knowledge_payload())
     if not AURA_API_CONNECTORS_FILE.exists():
         save_json_file(AURA_API_CONNECTORS_FILE, default_connector_payload())
+    if not AURA_MEMORY_FILE.exists():
+        save_json_file(AURA_MEMORY_FILE, default_memory_payload())
 
 
 ensure_brain_files()
@@ -1611,15 +2327,6 @@ def search_knowledge_entries(query: str, *, limit: int = 3) -> list[dict[str, An
     return [entry for _, entry in scored_entries[:limit]]
 
 
-def lookup_knowledge_base(query: str) -> dict[str, Any]:
-    matches = search_knowledge_entries(query)
-    return {
-        "query": query,
-        "match_count": len(matches),
-        "matches": matches,
-    }
-
-
 def format_knowledge_context(matches: list[dict[str, Any]]) -> str:
     if not matches:
         return ""
@@ -1630,6 +2337,259 @@ def format_knowledge_context(matches: list[dict[str, Any]]) -> str:
         content = clean_text(entry.get("content", ""))
         lines.append(f"- {title}: {content}")
     return "\n".join(lines)
+
+
+# Local memory stores explicit preferences/facts and keeps full chat logs out of disk.
+def load_memory_entries() -> list[dict[str, Any]]:
+    payload = load_json_file(AURA_MEMORY_FILE, default_memory_payload())
+    entries = payload.get("entries", []) if isinstance(payload, dict) else []
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def save_memory_entries(entries: list[dict[str, Any]]) -> None:
+    save_json_file(AURA_MEMORY_FILE, {"entries": entries})
+
+
+def normalize_memory_kind(kind: Any) -> str:
+    normalized = normalize_intent_text(str(kind or ""))
+    if normalized in {"fact", "fato", "memory", "memoria"}:
+        return "fact"
+    if normalized in {"feedback", "retorno"}:
+        return "feedback"
+    if normalized in {"style", "estilo", "style_preference"}:
+        return "style_preference"
+    return "preference"
+
+
+def build_memory_entry(
+    *,
+    content: str,
+    kind: str = "preference",
+    title: str = "",
+    tags: list[str] | None = None,
+    source: str = "explicit_user_request",
+) -> dict[str, Any]:
+    now = datetime.utcnow().isoformat() + "Z"
+    normalized_kind = normalize_memory_kind(kind)
+    resolved_title = clean_text(title) or {
+        "fact": "Fato lembrado",
+        "feedback": "Feedback do usuario",
+        "style_preference": "Preferencia de estilo",
+        "preference": "Preferencia do usuario",
+    }.get(normalized_kind, "Memoria da Aura")
+    return {
+        "id": f"memory_{uuid.uuid4().hex[:12]}",
+        "kind": normalized_kind,
+        "title": resolved_title,
+        "content": clean_text(content),
+        "tags": [clean_text(tag) for tag in (tags or []) if clean_text(tag)],
+        "source": source,
+        "confidence": 0.75,
+        "created_at": now,
+        "updated_at": now,
+        "reinforcement_count": 1,
+    }
+
+
+def upsert_memory_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    entries = load_memory_entries()
+    normalized_content = normalize_intent_text(clean_text(entry.get("content")))
+    normalized_kind = normalize_memory_kind(entry.get("kind"))
+    now = datetime.utcnow().isoformat() + "Z"
+
+    for existing in entries:
+        if (
+            normalize_memory_kind(existing.get("kind")) == normalized_kind
+            and normalize_intent_text(clean_text(existing.get("content"))) == normalized_content
+        ):
+            existing["updated_at"] = now
+            existing["reinforcement_count"] = int(existing.get("reinforcement_count") or 1) + 1
+            save_memory_entries(entries)
+            return existing
+
+    entries.append(entry)
+    save_memory_entries(entries)
+    return entry
+
+
+def score_memory_entry(query_tokens: list[str], entry: dict[str, Any]) -> int:
+    searchable = " ".join(
+        [
+            str(entry.get("title", "")),
+            str(entry.get("content", "")),
+            " ".join(str(tag) for tag in entry.get("tags", []) if tag),
+        ]
+    )
+    searchable_normalized = normalize_intent_text(searchable)
+    searchable_tokens = set(tokenize_search_text(searchable))
+    score = 0
+    for token in query_tokens:
+        if token in searchable_tokens:
+            score += 3
+        elif token in searchable_normalized:
+            score += 1
+    return score
+
+
+def should_include_memory_by_default(entry: dict[str, Any]) -> bool:
+    kind = normalize_memory_kind(entry.get("kind"))
+    return kind in {"preference", "style_preference"}
+
+
+def memory_sort_key(item: tuple[int, dict[str, Any]]) -> tuple[int, str]:
+    score, entry = item
+    return (score, clean_text(entry.get("updated_at") or entry.get("created_at")))
+
+
+def search_memory_entries(query: str, *, limit: int = 5) -> list[dict[str, Any]]:
+    entries = load_memory_entries()
+    if not entries:
+        return []
+
+    query_tokens = tokenize_search_text(query)
+    scored_entries: list[tuple[int, dict[str, Any]]] = []
+    for entry in entries:
+        score = score_memory_entry(query_tokens, entry) if query_tokens else 0
+        if should_include_memory_by_default(entry):
+            score += 2
+        if score > 0:
+            scored_entries.append((score, entry))
+
+    scored_entries.sort(key=memory_sort_key, reverse=True)
+    return [entry for _, entry in scored_entries[:limit]]
+
+
+def format_memory_context(matches: list[dict[str, Any]]) -> str:
+    if not matches:
+        return ""
+
+    lines = ["Memoria local relevante da Aura:"]
+    for entry in matches:
+        title = clean_text(entry.get("title")) or "Memoria"
+        content = clean_text(entry.get("content"))
+        if content:
+            lines.append(f"- {title}: {content}")
+    return "\n".join(lines)
+
+
+def build_memory_ack(locale_code: str, kind: str) -> str:
+    normalized_kind = normalize_memory_kind(kind)
+    if locale_code.startswith("en"):
+        if normalized_kind == "feedback":
+            return "Got it. I will use that feedback to adjust my next replies."
+        return "Done. I will keep that in mind for our next conversations."
+    if locale_code.startswith("es"):
+        if normalized_kind == "feedback":
+            return "Entendido. Voy a usar ese feedback para ajustar mis proximas respuestas."
+        return "Listo. Voy a guardar eso para nuestras proximas conversaciones."
+    if normalized_kind == "feedback":
+        return "Entendido. Vou usar esse feedback para ajustar minhas proximas respostas."
+    return "Pronto. Vou guardar isso para as proximas conversas."
+
+
+def detect_memory_capture(message: str) -> dict[str, Any] | None:
+    cleaned = clean_text(message)
+    normalized = normalize_intent_text(cleaned)
+    if not cleaned:
+        return None
+
+    explicit_patterns = [
+        (r"\b(?:lembre que|guarde que|memorize que|salve que|anote que)\s+(.+)$", "fact"),
+        (r"\b(?:remember that|save that|note that)\s+(.+)$", "fact"),
+    ]
+    for pattern, kind in explicit_patterns:
+        match = re.search(pattern, cleaned, flags=re.IGNORECASE)
+        if not match:
+            continue
+        content = clean_text(match.group(1)).strip(" ?.!,:;")
+        if content:
+            return {
+                "kind": kind,
+                "title": "Fato lembrado",
+                "content": content,
+                "tags": ["memoria", "usuario"],
+                "source": "explicit_user_request",
+            }
+
+    preference_patterns = [
+        r"\b(?:eu prefiro|prefiro)\s+(.+)$",
+        r"\b(?:gosto que voce|gosto quando voce)\s+(.+)$",
+        r"\b(?:me responda|responda pra mim|responda para mim)\s+(.+)$",
+    ]
+    for pattern in preference_patterns:
+        match = re.search(pattern, cleaned, flags=re.IGNORECASE)
+        if not match:
+            continue
+        preference = clean_text(match.group(1)).strip(" ?.!,:;")
+        if preference:
+            return {
+                "kind": "style_preference",
+                "title": "Preferencia de estilo",
+                "content": f"O usuario prefere {preference}.",
+                "tags": ["preferencia", "estilo"],
+                "source": "explicit_user_request",
+            }
+
+    feedback_map = [
+        (
+            ("resposta longa demais", "muito longo", "respondeu longo demais"),
+            "style_preference",
+            "Preferencia de estilo",
+            "O usuario prefere respostas mais curtas e diretas.",
+            ["preferencia", "estilo"],
+        ),
+        (
+            ("resposta curta demais", "curto demais", "faltou detalhe"),
+            "style_preference",
+            "Preferencia de estilo",
+            "O usuario prefere respostas com um pouco mais de contexto quando fizer sentido.",
+            ["preferencia", "estilo"],
+        ),
+        (
+            ("isso ajudou", "foi util", "foi bom", "boa resposta"),
+            "feedback",
+            "Feedback do usuario",
+            "O usuario sinalizou que a resposta ajudou.",
+            ["feedback"],
+        ),
+        (
+            ("nao era isso", "nao foi isso", "nao ajudou", "resposta errada"),
+            "feedback",
+            "Feedback do usuario",
+            "O usuario sinalizou que a resposta anterior nao atendeu bem ao pedido.",
+            ["feedback"],
+        ),
+    ]
+    for terms, kind, title, content, tags in feedback_map:
+        if text_has_any(normalized, terms):
+            return {
+                "kind": kind,
+                "title": title,
+                "content": content,
+                "tags": tags,
+                "source": "explicit_feedback",
+            }
+
+    return None
+
+
+def handle_memory_capture(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    detected = detect_memory_capture(message)
+    if not detected:
+        return None
+
+    entry = build_memory_entry(
+        content=str(detected.get("content") or ""),
+        kind=str(detected.get("kind") or "preference"),
+        title=str(detected.get("title") or ""),
+        tags=detected.get("tags") if isinstance(detected.get("tags"), list) else [],
+        source=str(detected.get("source") or "explicit_user_request"),
+    )
+    if not entry["content"]:
+        return None
+
+    saved = upsert_memory_entry(entry)
+    return build_memory_ack(locale_code, str(saved.get("kind") or "preference")), "memory_saved", None
 
 
 def load_api_connectors() -> list[dict[str, Any]]:
@@ -1684,8 +2644,12 @@ def invoke_registered_api_connector(
         if isinstance(decoded, dict):
             params_payload = decoded
 
+    raw_query = clean_text(query)
+    query_template = str(connector.get("query_template") or "{query}").strip() or "{query}"
+    resolved_query = resolve_template_string(query_template, {"query": raw_query, **params_payload})
     template_values = {
-        "query": query,
+        "query": resolved_query,
+        "raw_query": raw_query,
         **params_payload,
     }
     url = resolve_template_string(str(connector.get("url", "")), template_values)
@@ -1699,6 +2663,10 @@ def invoke_registered_api_connector(
         key: resolve_template_string(str(value), template_values)
         for key, value in (connector.get("params", {}) or {}).items()
     }
+    for key, value in params_payload.items():
+        normalized_key = str(key or "").strip()
+        if normalized_key:
+            request_params[normalized_key] = resolve_template_string(str(value), template_values)
     request_body = connector.get("json_body")
     if isinstance(request_body, dict):
         request_body = {
@@ -1778,9 +2746,541 @@ def should_use_internet_lookup(message: str) -> bool:
         "lookup",
         "investiga",
         "noticias",
+        "manchetes",
         "news",
+        "headlines",
     )
-    return text_has_any(normalized, intent_terms)
+    return text_has_any(normalized, intent_terms) or is_reference_lookup_intent(message)
+
+
+def is_reference_lookup_intent(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    if not normalized:
+        return False
+    return bool(
+        re.search(
+            r"\b(?:me\s+)?(?:fala|fale|conte|conta|explique|explica|resuma|resumo)\s+(?:sobre|quem foi|quem e|quem eh)\b",
+            normalized,
+        )
+        or re.search(r"\b(?:quem foi|quem e|quem eh|o que foi|o que e|o que eh)\b", normalized)
+    )
+
+
+def is_news_lookup_intent(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    news_terms = (
+        "noticia",
+        "noticias",
+        "manchete",
+        "manchetes",
+        "ultimas noticias",
+        "news",
+        "headlines",
+    )
+    return text_has_any(normalized, news_terms)
+
+
+def is_generic_news_query(query: str) -> bool:
+    normalized = normalize_intent_text(query)
+    generic_terms = (
+        "",
+        "hoje",
+        "de hoje",
+        "do dia",
+        "atuais",
+        "recentes",
+        "ultimas",
+        "ultimas noticias",
+        "latest",
+        "today",
+        "headlines",
+    )
+    return normalized in generic_terms
+
+
+def strip_assistant_invocation(message: str) -> str:
+    text = clean_text(message)
+    for _ in range(3):
+        updated = re.sub(
+            r"^\s*(?:oi|ola|ol\u00e1|hey|e ai|e a\u00ed)?\s*(?:aura(?:\s*mind)?|auramind)\s*[,:\-]*\s*",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).strip()
+        if updated == text:
+            break
+        text = updated
+    return re.sub(
+        r"[\s,;:!\-]*(?:aura(?:\s*mind)?|auramind)[\s,;:!.?\-]*$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+
+
+def clean_news_query_candidate(candidate: str) -> str:
+    cleaned = strip_assistant_invocation(candidate)
+    cleaned = re.sub(
+        r"\b(?:por favor|pfv|please|me conte|me conta|me fala|me fale|fale|fala|diga|traga|mostre|quais|as|os|not(?:i|\u00ed)cias?|manchetes?|news|headlines|ultimas|\u00faltimas|recentes|atuais|principais|mais importantes|mais relevante|mais relevantes)\b",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:de hoje|do dia|hoje|today|latest)\b",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = clean_text(cleaned).strip(" ?.!,:;")
+    normalized = normalize_intent_text(cleaned)
+    if normalized in {"ia", "ai"}:
+        return "inteligencia artificial"
+    return cleaned
+
+
+def is_today_news_request(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    return text_has_any(
+        normalized,
+        (
+            "hoje",
+            "de hoje",
+            "do dia",
+            "ultimas",
+            "ultimas noticias",
+            "recentes",
+            "today",
+            "latest",
+            "headlines",
+        ),
+    )
+
+
+def extract_news_query(message: str) -> str:
+    cleaned = strip_assistant_invocation(message)
+    if not cleaned:
+        return AURA_NEWS_DEFAULT_QUERY
+
+    patterns = [
+        r"\b(?:not(?:i|\u00ed)cias?|manchetes?|news|headlines)\s+(?:sobre|about|de|do|da|dos|das|em|no|na|para)\s+(.+)$",
+        r"\b(?:sobre|about)\s+(.+)$",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, cleaned, flags=re.IGNORECASE)
+        if not match:
+            continue
+        candidate = clean_news_query_candidate(match.group(1))
+        if candidate and not is_generic_news_query(candidate):
+            return candidate
+
+    fallback = clean_news_query_candidate(cleaned)
+    return fallback if fallback and not is_generic_news_query(fallback) else AURA_NEWS_DEFAULT_QUERY
+
+
+def quote_gdelt_phrase(query: str) -> str:
+    cleaned = clean_text(query)
+    if not cleaned:
+        return AURA_NEWS_DEFAULT_QUERY
+    if re.search(r"\s", cleaned):
+        escaped = cleaned.replace('"', "")
+        return f'"{escaped}"'
+    return cleaned
+
+
+def build_gdelt_news_query(display_query: str, message: str, locale_code: str) -> str:
+    normalized = normalize_intent_text(display_query)
+    if normalized in {"brasil", "brazil"}:
+        base_query = "(Brasil OR Brazil)"
+    elif normalized in {"ia", "ai", "inteligencia artificial", "inteligencia artificial hoje"}:
+        base_query = '("inteligencia artificial" OR "artificial intelligence" OR IA OR AI)'
+    elif normalized in {"sao paulo", "sao paulo sp"}:
+        base_query = '("Sao Paulo" OR "São Paulo")'
+    else:
+        base_query = quote_gdelt_phrase(display_query)
+
+    filters = ["sourcecountry:BR"]
+    if normalize_locale_code(locale_code).startswith("pt"):
+        filters.append("sourcelang:portuguese")
+    return " ".join([base_query, *filters]).strip()
+
+
+def build_news_connector_params(message: str) -> dict[str, str]:
+    return {
+        "timespan": "1d" if is_today_news_request(message) else "3d",
+        "sort": "DateDesc" if is_today_news_request(message) else "HybridRel",
+    }
+
+
+def build_news_cache_key(display_query: str, message: str, locale_code: str) -> str:
+    window = "today" if is_today_news_request(message) else "recent"
+    return f"{normalize_locale_code(locale_code)}:{window}:{normalize_intent_text(display_query)}"
+
+
+def copy_cached_news_payload(payload: dict[str, Any], *, stale: bool) -> dict[str, Any]:
+    copied = json.loads(json.dumps(payload, ensure_ascii=False))
+    articles = copied.get("articles")
+    if isinstance(articles, list):
+        normalized_articles = normalize_cached_news_articles(articles)
+        copied["articles"] = normalized_articles
+        copied["summary"] = format_news_articles(normalized_articles)
+    copied["cached"] = True
+    copied["stale"] = stale
+    return copied
+
+
+def read_cached_news_lookup(cache_key: str, *, max_age_seconds: int) -> dict[str, Any] | None:
+    with NEWS_LOOKUP_LOCK:
+        cached = NEWS_LOOKUP_CACHE.get(cache_key)
+        if not cached:
+            return None
+        age_seconds = time.time() - float(cached.get("stored_at") or 0)
+        if age_seconds > max_age_seconds:
+            return None
+        payload = cached.get("payload")
+        return copy_cached_news_payload(payload, stale=age_seconds > AURA_NEWS_CACHE_TTL_SECONDS) if isinstance(payload, dict) else None
+
+
+def write_cached_news_lookup(cache_key: str, payload: dict[str, Any]) -> None:
+    with NEWS_LOOKUP_LOCK:
+        NEWS_LOOKUP_CACHE[cache_key] = {
+            "stored_at": time.time(),
+            "payload": payload,
+        }
+
+
+def wait_for_gdelt_slot() -> None:
+    with NEWS_LOOKUP_LOCK:
+        elapsed = time.monotonic() - float(GDELT_THROTTLE_STATE.get("last_call_at") or 0.0)
+        wait_seconds = max(0.0, GDELT_MIN_INTERVAL_SECONDS - elapsed)
+        if wait_seconds:
+            time.sleep(wait_seconds)
+        GDELT_THROTTLE_STATE["last_call_at"] = time.monotonic()
+
+
+def is_external_rate_limit_error(error_text: Any) -> bool:
+    normalized = normalize_intent_text(str(error_text or ""))
+    return text_has_any(
+        normalized,
+        (
+            "429",
+            "rate limit",
+            "limit requests",
+            "muitas requisicoes",
+            "limitando consultas",
+            "temporariamente limitada",
+            "fonte de noticias esta limitando",
+        ),
+    )
+
+
+def sanitize_connector_error(error_text: Any, connector_name: str = "") -> str:
+    normalized_connector = normalize_intent_text(connector_name)
+    if "gdelt" in normalized_connector and is_external_rate_limit_error(error_text):
+        return "A fonte de noticias esta limitando consultas por alguns segundos. Vou usar dados em cache quando houver."
+    cleaned = re.sub(r"[\w.\-+]+@[\w.\-]+\.\w+", "", clean_text(error_text))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    return cleaned or "A fonte externa nao respondeu agora."
+
+
+def format_external_date(value: Any) -> str:
+    text = clean_text(value)
+    normalized_text = text.rstrip("Z")
+    if re.fullmatch(r"\d{8}T\d{6}", normalized_text):
+        normalized_text = normalized_text.replace("T", "")
+    if re.fullmatch(r"\d{14}", normalized_text):
+        text = normalized_text
+    if re.fullmatch(r"\d{14}", text):
+        return f"{text[6:8]}/{text[4:6]}/{text[0:4]} as {text[8:10]}:{text[10:12]}"
+    if re.fullmatch(r"\d{8}", text):
+        return f"{text[6:8]}/{text[4:6]}/{text[0:4]}"
+    return text
+
+
+def clean_news_title(title: Any) -> str:
+    cleaned = strip_html_tags(title)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+    cleaned = re.sub(r"\s*/\s*", "/", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+-\s+\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{2,4}.*$", "", cleaned)
+    return cleaned.strip(" -")
+
+
+def friendly_news_source(source: Any) -> str:
+    cleaned = clean_text(source).lower()
+    cleaned = re.sub(r"^https?://", "", cleaned)
+    cleaned = cleaned.split("/")[0].removeprefix("www.").removeprefix("www1.")
+    source_map = {
+        "ig": "IG",
+        "odia.ig.com.br": "IG",
+        "ig.com.br": "IG",
+        "g1": "G1",
+        "ge": "GE",
+        "ge.globo.com": "GE",
+        "globoesporte.globo.com": "GE",
+        "cnn brasil": "CNN Brasil",
+        "folha.uol.com.br": "Folha",
+        "g1.globo.com": "G1",
+        "globo.com": "Globo",
+        "valor.globo.com": "Valor",
+        "uol.com.br": "UOL",
+        "uol economia": "UOL Economia",
+        "cnnbrasil.com.br": "CNN Brasil",
+        "jornal de brasilia": "Jornal de Brasilia",
+        "jornaldebrasilia.com.br": "Jornal de Brasilia",
+        "brasil247": "Brasil 247",
+        "brasil247.com": "Brasil 247",
+        "novoeste.com": "Novoeste",
+        "band.com.br": "Band",
+        "istoe.com.br": "IstoE",
+        "istoedinheiro.com.br": "IstoE Dinheiro",
+        "estadao.com.br": "Estadao",
+        "agenciabrasil.ebc.com.br": "Agencia Brasil",
+        "npr.org": "NPR",
+        "bbc.com": "BBC",
+        "bbc.co.uk": "BBC",
+    }
+    if cleaned in source_map:
+        return source_map[cleaned]
+    parts = [part for part in cleaned.split(".") if part and part not in {"com", "com.br", "br", "org", "net"}]
+    if parts:
+        return parts[-1].replace("-", " ").title()
+    return clean_text(source)
+
+
+def remove_news_source_from_title(title: Any, source: Any) -> str:
+    cleaned_title = clean_news_title(title)
+    friendly_source = friendly_news_source(source)
+    if not cleaned_title or not friendly_source or " - " not in cleaned_title:
+        return cleaned_title
+
+    title_part, suffix = cleaned_title.rsplit(" - ", 1)
+    normalized_suffix = normalize_intent_text(friendly_news_source(suffix))
+    normalized_source = normalize_intent_text(friendly_source)
+    if normalized_suffix and normalized_suffix == normalized_source:
+        return clean_news_title(title_part)
+    return cleaned_title
+
+
+def normalize_cached_news_articles(articles: list[Any]) -> list[dict[str, str]]:
+    normalized: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for item in articles[:8]:
+        if not isinstance(item, dict):
+            continue
+        source = friendly_news_source(item.get("source") or item.get("domain") or item.get("source_name"))
+        title = remove_news_source_from_title(item.get("title"), source)
+        if not title:
+            continue
+        url = clean_text(item.get("url") or item.get("link"))
+        if url and url in seen_urls:
+            continue
+        if url:
+            seen_urls.add(url)
+        normalized.append(
+            {
+                "title": title,
+                "source": source,
+                "published_at": format_external_date(item.get("published_at") or item.get("seendate") or item.get("date")),
+                "url": url,
+            }
+        )
+        if len(normalized) >= 5:
+            break
+    return normalized
+
+
+def normalize_news_articles(result: Any) -> list[dict[str, str]]:
+    if not isinstance(result, list):
+        return []
+
+    articles: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for item in result[:8]:
+        if not isinstance(item, dict):
+            continue
+        url = clean_text(item.get("url") or item.get("link"))
+        source = friendly_news_source(item.get("domain") or item.get("source") or item.get("source_name"))
+        title = remove_news_source_from_title(
+            item.get("title") or item.get("headline") or item.get("name"),
+            source,
+        )
+        if not title:
+            continue
+        if url and url in seen_urls:
+            continue
+        if url:
+            seen_urls.add(url)
+        articles.append(
+            {
+                "title": title,
+                "source": source,
+                "published_at": format_external_date(
+                    item.get("seendate")
+                    or item.get("publishedAt")
+                    or item.get("published_at")
+                    or item.get("date")
+                ),
+                "url": url,
+            }
+        )
+        if len(articles) >= 5:
+            break
+    return articles
+
+
+def format_news_articles(articles: list[dict[str, str]]) -> str:
+    chunks: list[str] = []
+    for index, article in enumerate(articles[:5], start=1):
+        source = friendly_news_source(article.get("source", ""))
+        line = clean_news_title(article.get("title"))
+        if source:
+            line = f"{line} - {source}"
+        chunks.append(f"{index}. {line}")
+    return "\n\n".join(chunks)
+
+
+def build_spoken_news_text(text: str, locale_code: str = "pt-BR") -> str:
+    items: list[tuple[str, str]] = []
+    for raw_line in str(text or "").splitlines():
+        match = re.match(r"^\s*\d+[.)]\s+(.+?)\s*$", raw_line)
+        if not match:
+            continue
+        item_text = re.sub(r"https?://\S+", "", clean_text(match.group(1))).strip(" -")
+        if not item_text:
+            continue
+        title = item_text
+        source = ""
+        if " - " in item_text:
+            maybe_title, maybe_source = item_text.rsplit(" - ", 1)
+            if maybe_title and maybe_source:
+                title = clean_news_title(maybe_title)
+                source = friendly_news_source(maybe_source)
+        items.append((title, source))
+        if len(items) >= 3:
+            break
+
+    if not items:
+        return clean_text(text)
+
+    locale = normalize_locale_code(locale_code)
+    sentences: list[str] = []
+    if locale.startswith("en"):
+        transitions = ("In the spotlight", "Also making news", "And finally")
+        for index, (title, source) in enumerate(items):
+            attribution = f", according to {source}" if source else ""
+            sentences.append(f"{transitions[index]}: {title}{attribution}.")
+    elif locale.startswith("es"):
+        transitions = ("En destaque", "Otra noticia importante", "Y por ultimo")
+        for index, (title, source) in enumerate(items):
+            attribution = f", segun {source}" if source else ""
+            sentences.append(f"{transitions[index]}: {title}{attribution}.")
+    else:
+        transitions = ("Em destaque", "Outra notícia importante", "E, por fim")
+        for index, (title, source) in enumerate(items):
+            attribution = f", segundo {source}" if source else ""
+            sentences.append(f"{transitions[index]}: {title}{attribution}.")
+    return " ".join(sentences)
+
+
+def strip_html_tags(value: Any) -> str:
+    text = html.unescape(str(value or ""))
+    return clean_text(re.sub(r"<[^>]+>", " ", text))
+
+
+def build_google_news_query(display_query: str, message: str) -> str:
+    query = clean_text(display_query) or AURA_NEWS_DEFAULT_QUERY
+    if normalize_intent_text(query) in {"brasil", "brazil"}:
+        query = "Brasil"
+    elif normalize_intent_text(query) in {"ia", "ai", "inteligencia artificial"}:
+        query = "inteligencia artificial OR artificial intelligence"
+    if is_today_news_request(message):
+        query = f"{query} when:1d"
+    return query
+
+
+def parse_google_news_rss(xml_content: bytes | str) -> list[dict[str, str]]:
+    try:
+        root = ElementTree.fromstring(xml_content)
+    except ElementTree.ParseError:
+        return []
+
+    articles: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for item in root.findall("./channel/item"):
+        raw_title = clean_news_title(item.findtext("title"))
+        link = clean_text(item.findtext("link"))
+        published_at = format_external_date(item.findtext("pubDate"))
+        source = ""
+        source_node = item.find("source")
+        if source_node is not None:
+            source = strip_html_tags(source_node.text)
+        if not source and " - " in raw_title:
+            maybe_title, maybe_source = raw_title.rsplit(" - ", 1)
+            if maybe_title and maybe_source:
+                raw_title = maybe_title
+                source = maybe_source
+        source = friendly_news_source(source or "Google News")
+        title = remove_news_source_from_title(raw_title, source)
+        if not title:
+            continue
+        if link and link in seen_urls:
+            continue
+        if link:
+            seen_urls.add(link)
+        articles.append(
+            {
+                "title": title,
+                "source": source,
+                "published_at": published_at,
+                "url": link,
+            }
+        )
+        if len(articles) >= 5:
+            break
+    return articles
+
+
+def run_google_news_rss_lookup(
+    display_query: str,
+    message: str,
+    locale_code: str,
+    cache_key: str,
+) -> dict[str, Any] | None:
+    query = build_google_news_query(display_query, message)
+    params = {
+        "q": query,
+        "hl": "pt-BR" if normalize_locale_code(locale_code).startswith("pt") else "en-US",
+        "gl": "BR",
+        "ceid": "BR:pt-419",
+    }
+    response = requests.get(
+        "https://news.google.com/rss/search",
+        params=params,
+        headers={"User-Agent": "AuraMind/1.0"},
+        timeout=15,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Google News RSS: {response.status_code}")
+
+    articles = parse_google_news_rss(response.content)
+    summary = format_news_articles(articles) if articles else ""
+    if not summary:
+        return None
+
+    lookup_payload = {
+        "connector_id": "google_news_rss_search",
+        "connector_name": "Google News RSS",
+        "intent": "news",
+        "query": display_query,
+        "source_query": query,
+        "summary": summary,
+        "articles": articles,
+        "cached": False,
+        "stale": False,
+    }
+    write_cached_news_lookup(cache_key, lookup_payload)
+    return lookup_payload
 
 
 def stringify_connector_result(result: Any) -> str:
@@ -1788,6 +3288,31 @@ def stringify_connector_result(result: Any) -> str:
         return clean_text(result)
     if isinstance(result, (int, float, bool)):
         return str(result)
+    if isinstance(result, list):
+        news_articles = normalize_news_articles(result)
+        if news_articles:
+            return format_news_articles(news_articles)
+        chunks: list[str] = []
+        for item in result[:5]:
+            if isinstance(item, dict):
+                title = clean_text(item.get("title") or item.get("headline") or item.get("name"))
+                source = clean_text(item.get("domain") or item.get("source") or item.get("source_name"))
+                published_at = clean_text(
+                    item.get("seendate")
+                    or item.get("publishedAt")
+                    or item.get("published_at")
+                    or item.get("date")
+                )
+                url = clean_text(item.get("url") or item.get("link"))
+                parts = [part for part in [title, source, published_at, url] if part]
+                if parts:
+                    chunks.append(" | ".join(parts))
+            else:
+                text = clean_text(item)
+                if text:
+                    chunks.append(text)
+        if chunks:
+            return "\n".join(f"- {chunk}" for chunk in chunks)
     if isinstance(result, dict):
         important_keys = ("extract", "summary", "description", "title", "snippet")
         chunks: list[str] = []
@@ -1803,19 +3328,39 @@ def stringify_connector_result(result: Any) -> str:
         return clean_text(str(result))
 
 
-def select_connector_for_locale(locale_code: str, connectors: list[dict[str, Any]]) -> dict[str, Any] | None:
+def connector_matches_intent(connector: dict[str, Any], intent: str) -> bool:
+    connector_intent = normalize_intent_text(str(connector.get("intent") or "reference"))
+    normalized_intent = normalize_intent_text(intent or "reference")
+    return connector_intent == normalized_intent
+
+
+def select_connector_for_locale(
+    locale_code: str,
+    connectors: list[dict[str, Any]],
+    *,
+    intent: str = "reference",
+) -> dict[str, Any] | None:
     enabled = [item for item in connectors if item.get("enabled")]
     if not enabled:
         return None
 
+    intent_matches = [item for item in enabled if connector_matches_intent(item, intent)]
+    if intent_matches:
+        enabled = intent_matches
+    elif intent != "reference":
+        return None
+
     locale = normalize_locale_code(locale_code)
-    preferred_ids = (
-        ["wikipedia_summary_en", "wikipedia_summary_global"]
-        if locale.startswith("en")
-        else ["wikipedia_summary_es", "wikipedia_summary_global"]
-        if locale.startswith("es")
-        else ["wikipedia_summary_pt", "wikipedia_summary_global"]
-    )
+    if intent == "news":
+        preferred_ids = ["gdelt_news_search"]
+    else:
+        preferred_ids = (
+            ["wikipedia_summary_en", "wikipedia_summary_global"]
+            if locale.startswith("en")
+            else ["wikipedia_summary_es", "wikipedia_summary_global"]
+            if locale.startswith("es")
+            else ["wikipedia_summary_pt", "wikipedia_summary_global"]
+        )
 
     for connector_id in preferred_ids:
         match = next((item for item in enabled if str(item.get("id", "")).strip() == connector_id), None)
@@ -1824,16 +3369,261 @@ def select_connector_for_locale(locale_code: str, connectors: list[dict[str, Any
     return enabled[0]
 
 
+def run_news_lookup(message: str, locale_code: str) -> dict[str, Any] | None:
+    display_query = extract_news_query(message)
+    if not display_query:
+        return None
+
+    cache_key = build_news_cache_key(display_query, message, locale_code)
+    cached = read_cached_news_lookup(cache_key, max_age_seconds=AURA_NEWS_CACHE_TTL_SECONDS)
+    if cached:
+        return cached
+
+    connectors = load_api_connectors()
+    selected = select_connector_for_locale(locale_code, connectors, intent="news")
+    if not selected:
+        return None
+
+    connector_id = str(selected.get("id", "")).strip()
+    if not connector_id:
+        return None
+
+    connector_query = build_gdelt_news_query(display_query, message, locale_code)
+    params_json = json.dumps(build_news_connector_params(message), ensure_ascii=False)
+
+    try:
+        if connector_id == "gdelt_news_search":
+            wait_for_gdelt_slot()
+        payload = invoke_registered_api_connector(
+            connector_id=connector_id,
+            query=connector_query,
+            params_json=params_json,
+        )
+        result = payload.get("result")
+        articles = normalize_news_articles(result)
+        summary = format_news_articles(articles) if articles else ""
+        if not summary:
+            return None
+        lookup_payload = {
+            "connector_id": connector_id,
+            "connector_name": clean_text(payload.get("name") or connector_id),
+            "intent": "news",
+            "query": display_query,
+            "source_query": connector_query,
+            "summary": summary,
+            "articles": articles,
+            "cached": False,
+            "stale": False,
+        }
+        write_cached_news_lookup(cache_key, lookup_payload)
+        return lookup_payload
+    except Exception as error:
+        stale = read_cached_news_lookup(cache_key, max_age_seconds=AURA_NEWS_STALE_TTL_SECONDS)
+        if stale:
+            stale["error"] = sanitize_connector_error(error, connector_id)
+            return stale
+        try:
+            fallback = run_google_news_rss_lookup(display_query, message, locale_code, cache_key)
+            if fallback:
+                fallback["fallback_from"] = connector_id
+                return fallback
+        except Exception as fallback_error:
+            return {
+                "connector_id": "news_lookup",
+                "connector_name": "News Lookup",
+                "intent": "news",
+                "query": display_query,
+                "source_query": connector_query,
+                "error": sanitize_connector_error(fallback_error, "google_news_rss_search"),
+            }
+        return {
+            "connector_id": connector_id,
+            "connector_name": clean_text(selected.get("name") or connector_id),
+            "intent": "news",
+            "query": display_query,
+            "source_query": connector_query,
+            "error": sanitize_connector_error(error, connector_id),
+        }
+
+
+def wikipedia_language_for_locale(locale_code: str) -> str:
+    locale = normalize_locale_code(locale_code)
+    if locale.startswith("en"):
+        return "en"
+    if locale.startswith("es"):
+        return "es"
+    return "pt"
+
+
+def clean_reference_query(query: str) -> str:
+    cleaned = strip_assistant_invocation(query)
+    cleaned = re.sub(
+        r"\b(?:pela|pelo|na|no|da|do)?\s*(?:wikipedia|wikip\u00e9dia|wikimedia|internet|web)\b",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:me fala|me fale|me conte|pesquise|busque|procure|sobre|about|por favor|pfv)\b",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = clean_text(cleaned).strip(" ?.!,:;")
+    cleaned = re.sub(r"^(?:o|a|os|as|um|uma)\s+", "", cleaned, flags=re.IGNORECASE).strip()
+    normalized = normalize_intent_text(cleaned)
+    corrections = {
+        "eistem": "Albert Einstein",
+        "eisten": "Albert Einstein",
+        "einsten": "Albert Einstein",
+        "aistem": "Albert Einstein",
+    }
+    return corrections.get(normalized, cleaned)
+
+
+def extract_reference_query(message: str) -> str:
+    query = clean_reference_query(extract_connector_query(message))
+    if query:
+        return query
+    return clean_reference_query(message)
+
+
+def run_wikipedia_lookup(message: str, locale_code: str) -> dict[str, Any] | None:
+    query = extract_reference_query(message)
+    if not query:
+        return None
+
+    language = wikipedia_language_for_locale(locale_code)
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "AuraMind/1.0 (local assistant)",
+    }
+    search_response = requests.get(
+        f"https://{language}.wikipedia.org/w/rest.php/v1/search/page",
+        headers=headers,
+        params={"q": query, "limit": "1"},
+        timeout=15,
+    )
+    if not search_response.ok:
+        raise RuntimeError(f"Erro Wikipedia search: {search_response.status_code} {search_response.text}")
+
+    search_payload = search_response.json()
+    pages = search_payload.get("pages") if isinstance(search_payload, dict) else None
+    if not isinstance(pages, list) or not pages:
+        return None
+
+    page = pages[0] if isinstance(pages[0], dict) else {}
+    page_key = clean_text(page.get("key") or page.get("title"))
+    page_title = clean_text(page.get("title") or page_key)
+    page_excerpt = strip_html_tags(page.get("excerpt") or page.get("description"))
+    if not page_key:
+        return None
+
+    summary = ""
+    url = ""
+    summary_errors: list[str] = []
+    for title_candidate in [page_key, page_title, query]:
+        title_candidate = clean_text(title_candidate)
+        if not title_candidate:
+            continue
+        try:
+            summary_response = requests.get(
+                f"https://{language}.wikipedia.org/api/rest_v1/page/summary/{quote(title_candidate.replace(' ', '_'), safe='')}",
+                headers=headers,
+                timeout=15,
+            )
+            if not summary_response.ok:
+                summary_errors.append(f"{summary_response.status_code}")
+                continue
+            summary_payload = summary_response.json()
+            if isinstance(summary_payload, dict):
+                summary = clean_text(summary_payload.get("extract"))
+                content_urls = summary_payload.get("content_urls")
+                desktop = content_urls.get("desktop") if isinstance(content_urls, dict) else None
+                if isinstance(desktop, dict):
+                    url = clean_text(desktop.get("page"))
+            if summary:
+                break
+        except Exception as error:
+            summary_errors.append(clean_text(error))
+
+    if not summary:
+        try:
+            extract_response = requests.get(
+                f"https://{language}.wikipedia.org/w/api.php",
+                headers=headers,
+                params={
+                    "action": "query",
+                    "prop": "extracts|info",
+                    "exintro": "1",
+                    "explaintext": "1",
+                    "redirects": "1",
+                    "inprop": "url",
+                    "titles": page_title or page_key,
+                    "format": "json",
+                },
+                timeout=15,
+            )
+            if extract_response.ok:
+                extract_payload = extract_response.json()
+                pages_payload = (
+                    extract_payload.get("query", {}).get("pages", {})
+                    if isinstance(extract_payload, dict)
+                    else {}
+                )
+                first_page = next(
+                    (item for item in pages_payload.values() if isinstance(item, dict)),
+                    {},
+                )
+                summary = clean_text(first_page.get("extract"))
+                url = url or clean_text(first_page.get("fullurl"))
+                page_title = clean_text(first_page.get("title") or page_title)
+        except Exception as error:
+            summary_errors.append(clean_text(error))
+
+    if not summary and page_excerpt:
+        summary = page_excerpt
+    if not summary:
+        raise RuntimeError("Wikipedia nao retornou resumo para a pagina encontrada.")
+
+    return {
+        "connector_id": f"wikipedia_search_{language}",
+        "connector_name": f"Wikipedia Search {language.upper()}",
+        "intent": "reference",
+        "query": query,
+        "summary": summary,
+        "title": page_title,
+        "url": url,
+    }
+
+
 def run_internet_lookup(message: str, locale_code: str) -> dict[str, Any] | None:
     if not should_use_internet_lookup(message):
         return None
 
-    query = extract_connector_query(message)
+    lookup_intent = "news" if is_news_lookup_intent(message) else "reference"
+    if lookup_intent == "news":
+        return run_news_lookup(message, locale_code)
+    if lookup_intent == "reference":
+        try:
+            wikipedia_lookup = run_wikipedia_lookup(message, locale_code)
+            if wikipedia_lookup:
+                return wikipedia_lookup
+        except Exception as error:
+            return {
+                "connector_id": "wikipedia_search",
+                "connector_name": "Wikipedia Search",
+                "intent": "reference",
+                "query": extract_reference_query(message),
+                "error": sanitize_connector_error(error, "wikipedia_search"),
+            }
+
+    query = extract_news_query(message) if lookup_intent == "news" else extract_connector_query(message)
     if not query:
         return None
 
     connectors = load_api_connectors()
-    selected = select_connector_for_locale(locale_code, connectors)
+    selected = select_connector_for_locale(locale_code, connectors, intent=lookup_intent)
     if not selected:
         return None
 
@@ -1843,19 +3633,26 @@ def run_internet_lookup(message: str, locale_code: str) -> dict[str, Any] | None
 
     try:
         payload = invoke_registered_api_connector(connector_id=connector_id, query=query)
-        summary = stringify_connector_result(payload.get("result"))
+        result = payload.get("result")
+        articles = normalize_news_articles(result) if lookup_intent == "news" else []
+        summary = format_news_articles(articles) if articles else ""
+        if lookup_intent != "news":
+            summary = stringify_connector_result(result)
         if not summary:
             return None
         return {
             "connector_id": connector_id,
             "connector_name": clean_text(payload.get("name") or connector_id),
+            "intent": lookup_intent,
             "query": query,
             "summary": summary,
+            "articles": articles,
         }
     except Exception as error:
         return {
             "connector_id": connector_id,
             "connector_name": clean_text(selected.get("name") or connector_id),
+            "intent": lookup_intent,
             "query": query,
             "error": clean_text(error),
         }
@@ -1878,6 +3675,51 @@ def extract_location_hint(message: str) -> str:
         if match:
             return clean_text(match.group(1)).strip(" ?.!")
     return AURA_DEFAULT_LOCATION
+
+
+def extract_explicit_weather_location(message: str) -> str:
+    text = strip_assistant_invocation(message)
+    patterns = [
+        r"\b(?:em|no|na|para)\s+(.+)$",
+        r"\b(?:clima|tempo|temperatura)\s+(?:de|do|da|em|no|na)\s+(.+)$",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if not match:
+            continue
+        candidate = clean_text(match.group(1))
+        candidate = re.sub(
+            r"\b(?:hoje|agora|atual|nesse momento|neste momento|por favor|pfv)\b",
+            "",
+            candidate,
+            flags=re.IGNORECASE,
+        ).strip(" ?.!,:;")
+        if candidate:
+            return candidate
+    return ""
+
+
+def build_weather_location_candidates(location: str) -> list[str]:
+    cleaned = clean_text(location)
+    candidates: list[str] = []
+    for candidate in [cleaned]:
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
+
+    normalized = normalize_intent_text(cleaned)
+    if "sao paulo" in normalized:
+        for candidate in ["Sao Paulo SP", "Sao Paulo"]:
+            if candidate not in candidates:
+                candidates.append(candidate)
+
+    state_match = re.search(r"\b([A-Za-z\u00c0-\u00ff ]+?)\s+([A-Z]{2})$", cleaned.strip(), flags=re.IGNORECASE)
+    if state_match:
+        city_state = f"{clean_text(state_match.group(1))} {state_match.group(2).upper()}"
+        if city_state not in candidates:
+            candidates.append(city_state)
+
+    return candidates or [AURA_DEFAULT_LOCATION]
+
 
 def geocode_location(location: str, locale_code: str = "pt-BR") -> dict[str, Any]:
     locale = normalize_locale_code(locale_code)
@@ -1986,7 +3828,19 @@ def weather_code_to_text(code: int, locale_code: str = "pt-BR") -> str:
 def get_current_weather(location: str = "", locale_code: str = "pt-BR") -> dict[str, Any]:
     location_name = clean_text(location or AURA_DEFAULT_LOCATION)
     locale = normalize_locale_code(locale_code)
-    geo = geocode_location(location_name, locale_code=locale)
+    geo: dict[str, Any] | None = None
+    resolved_query = location_name
+    geocode_errors: list[str] = []
+    for candidate in build_weather_location_candidates(location_name):
+        try:
+            geo = geocode_location(candidate, locale_code=locale)
+            resolved_query = candidate
+            break
+        except Exception as error:
+            geocode_errors.append(str(error))
+    if geo is None:
+        raise ValueError(geocode_errors[0] if geocode_errors else f"Nao encontrei a localidade {location_name}.")
+
     response = requests.get(
         "https://api.open-meteo.com/v1/forecast",
         params={
@@ -2006,6 +3860,7 @@ def get_current_weather(location: str = "", locale_code: str = "pt-BR") -> dict[
         item for item in [geo.get("name"), geo.get("admin1"), geo.get("country")] if item
     )
     weather_label = weather_code_to_text(current.get("weather_code", 0), locale_code=locale)
+    used_location_fallback = normalize_intent_text(resolved_query) != normalize_intent_text(location_name)
 
     if locale.startswith("en"):
         summary = (
@@ -2013,21 +3868,30 @@ def get_current_weather(location: str = "", locale_code: str = "pt-BR") -> dict[
             f"temperature {current.get('temperature_2m')}C, feels like {current.get('apparent_temperature')}C "
             f"and wind at {current.get('wind_speed_10m')} km/h."
         )
+        if used_location_fallback:
+            summary = f"I used {city_label} as the closest weather reference for {location_name}. {summary}"
     elif locale.startswith("es"):
         summary = (
             f"Ahora en {city_label}, el clima esta {weather_label}, "
             f"temperatura de {current.get('temperature_2m')}C, sensacion de {current.get('apparent_temperature')}C "
             f"y viento de {current.get('wind_speed_10m')} km/h."
         )
+        if used_location_fallback:
+            summary = f"Use {city_label} como referencia climatica para {location_name}. {summary}"
     else:
         summary = (
             f"Agora em {city_label}, o tempo esta em {weather_label}, "
             f"com temperatura de {current.get('temperature_2m')}C, sensacao de {current.get('apparent_temperature')}C "
             f"e vento em {current.get('wind_speed_10m')} km/h."
         )
+        if used_location_fallback:
+            summary = f"Usei {city_label} como referencia de clima para {location_name}. {summary}"
 
     return {
         "location": city_label,
+        "requested_location": location_name,
+        "resolved_query": resolved_query,
+        "used_location_fallback": used_location_fallback,
         "summary": summary,
         "temperature_c": current.get("temperature_2m"),
         "apparent_temperature_c": current.get("apparent_temperature"),
@@ -2095,6 +3959,18 @@ def normalize_client_context(raw_context: Any) -> dict[str, Any]:
     weather_payload = raw_context.get("weather")
     if isinstance(weather_payload, dict):
         context["weather"] = weather_payload
+
+    music_payload = raw_context.get("music")
+    if isinstance(music_payload, dict):
+        context["music"] = {
+            "active": bool(music_payload.get("active")),
+            "is_playing": bool(music_payload.get("is_playing")),
+            "has_previous": bool(music_payload.get("has_previous")),
+            "video_id": clean_text(music_payload.get("video_id")),
+            "title": clean_text(music_payload.get("title")),
+            "artist": clean_text(music_payload.get("artist")),
+            "search_query": clean_text(music_payload.get("search_query")),
+        }
 
     return context
 
@@ -2182,6 +4058,48 @@ def build_weather_from_client_context(client_context: dict[str, Any]) -> dict[st
     }
 
 
+def should_prefer_direct_personal_api(message: str) -> bool:
+    # Evita uma busca enciclopedica antes de fontes mais especificas, como Jikan, TVMaze e Steam.
+    normalized = normalize_intent_text(message)
+    if not normalized:
+        return False
+
+    direct_terms = (
+        "anime",
+        "manga",
+        "serie",
+        "seriado",
+        "episodio",
+        "jogo",
+        "game",
+        "steam",
+        "personagem",
+        "marvel",
+        "dc comics",
+        "super heroi",
+        "super-heroi",
+        "cep",
+        "ddd",
+        "feriado",
+        "qualidade do ar",
+        "poluicao",
+        "remedio",
+        "medicamento",
+        "dipirona",
+        "paracetamol",
+        "ibuprofeno",
+        "dosagem",
+        "dose",
+    )
+    if text_has_any(normalized, direct_terms):
+        return True
+
+    return bool(
+        re.search(r"\d+(?:[,.]\d+)?\s*%\s*(?:de|do|da)\s*\d+(?:[,.]\d+)?", normalized)
+        or re.search(r"(?:dividir|divide|rachar)\s+(?:a\s+)?(?:conta\s+)?", normalized)
+    )
+
+
 def build_runtime_context(
     message: str,
     client_context: dict[str, Any] | None = None,
@@ -2191,6 +4109,7 @@ def build_runtime_context(
     normalized_client_context = normalize_client_context(client_context)
     context: dict[str, Any] = {
         "knowledge_matches": search_knowledge_entries(message),
+        "memory_matches": search_memory_entries(message),
         "weather": None,
         "time": None,
         "internet_lookup": None,
@@ -2212,13 +4131,18 @@ def build_runtime_context(
         "lluvia",
     )
     if text_has_any(normalized, weather_terms):
-        weather_from_client = build_weather_from_client_context(normalized_client_context)
+        explicit_weather_location = extract_explicit_weather_location(message)
+        weather_from_client = (
+            None
+            if explicit_weather_location
+            else build_weather_from_client_context(normalized_client_context)
+        )
         if weather_from_client:
             context["weather"] = weather_from_client
         else:
             try:
                 context["weather"] = get_current_weather(
-                    extract_location_hint(message),
+                    explicit_weather_location or extract_location_hint(message),
                     locale_code=locale_code,
                 )
             except Exception as error:
@@ -2248,7 +4172,7 @@ def build_runtime_context(
             except Exception as error:
                 context["time_error"] = str(error)
 
-    internet_lookup = run_internet_lookup(message, locale_code=locale_code)
+    internet_lookup = None if should_prefer_direct_personal_api(message) else run_internet_lookup(message, locale_code=locale_code)
     if internet_lookup:
         context["internet_lookup"] = internet_lookup
 
@@ -2260,6 +4184,10 @@ def format_runtime_context_for_prompt(runtime_context: dict[str, Any]) -> str:
     knowledge_context = format_knowledge_context(runtime_context.get("knowledge_matches", []))
     if knowledge_context:
         blocks.append(knowledge_context)
+
+    memory_context = format_memory_context(runtime_context.get("memory_matches", []))
+    if memory_context:
+        blocks.append(memory_context)
 
     weather = runtime_context.get("weather")
     if weather:
@@ -2294,8 +4222,640 @@ def build_augmented_message(message: str, runtime_context: dict[str, Any]) -> st
         f"{message}\n\n"
         "Contexto adicional verificado para responder melhor:\n"
         f"{context_text}\n\n"
-        "Use esse contexto apenas quando ele realmente ajudar na resposta."
+        "Use esse contexto apenas quando ele realmente ajudar na resposta. "
+        "Se o contexto local nao cobrir a pergunta, responda normalmente com conhecimento geral "
+        "sem tratar a ausencia de contexto como erro."
     )
+
+
+def is_weather_lookup_intent(message: str) -> bool:
+    normalized = normalize_intent_text(message)
+    return text_has_any(
+        normalized,
+        (
+            "clima",
+            "tempo agora",
+            "temperatura",
+            "chuva",
+            "frio",
+            "calor",
+            "weather",
+            "temperature",
+            "rain",
+            "forecast",
+        ),
+    )
+
+
+def build_direct_news_response(
+    message: str,
+    runtime_context: dict[str, Any],
+    locale_code: str,
+) -> tuple[str, str, dict[str, Any] | None] | None:
+    if not is_news_lookup_intent(message):
+        return None
+
+    lookup = runtime_context.get("internet_lookup")
+    if not isinstance(lookup, dict):
+        return (
+            localized_text(
+                locale_code,
+                pt="Nao consegui consultar as noticias agora porque o conector externo nao retornou dados.",
+                en="I could not fetch news right now because the external connector returned no data.",
+                es="No pude consultar las noticias ahora porque el conector externo no devolvio datos.",
+            ),
+            "news_unavailable",
+            None,
+        )
+
+    query = clean_text(lookup.get("query")) or AURA_NEWS_DEFAULT_QUERY
+    if lookup.get("summary"):
+        cache_note = ""
+        if lookup.get("stale"):
+            cache_note = localized_text(
+                locale_code,
+                pt=" Usei a consulta mais recente salva enquanto a fonte se recupera.",
+                en=" I used the latest saved lookup while the source recovers.",
+                es=" Use la consulta guardada mas reciente mientras la fuente se recupera.",
+            )
+        elif lookup.get("cached"):
+            cache_note = localized_text(
+                locale_code,
+                pt=" Usei uma consulta recente para responder mais rápido.",
+                en=" I used a recent lookup to answer faster.",
+                es=" Use una consulta reciente para responder mas rapido.",
+            )
+        elif lookup.get("fallback_from"):
+            cache_note = localized_text(
+                locale_code,
+                pt=" Consultei uma fonte pública alternativa para manter as manchetes atualizadas.",
+                en=" I used an alternative public source to keep the headlines current.",
+                es=" Consulte una fuente publica alternativa para mantener los titulares actualizados.",
+            )
+        normalized_query = normalize_intent_text(query)
+        if normalized_query in {"brasil", "brazil"}:
+            pt_intro = "Estas são as principais notícias do Brasil."
+        elif normalized_query in {"mundo", "world", "internacional"}:
+            pt_intro = "Estas são as principais notícias do mundo."
+        elif normalized_query in {"sao paulo", "sao paulo sp"}:
+            pt_intro = "Estas são as principais notícias de São Paulo."
+        else:
+            pt_intro = f"Estas são as principais notícias sobre {query}."
+        intro = localized_text(
+            locale_code,
+            pt=f"{pt_intro}{cache_note}",
+            en=f"Here are the main recent stories about {query}.{cache_note}",
+            es=f"Estas son las principales noticias recientes sobre {query}.{cache_note}",
+        )
+        return f"{intro}\n{lookup['summary']}", "gdelt_news", None
+
+    detail = sanitize_connector_error(
+        lookup.get("error"),
+        clean_text(lookup.get("connector_id")),
+    )
+    if is_external_rate_limit_error(detail):
+        detail = localized_text(
+            locale_code,
+            pt="A fonte de noticias esta temporariamente limitada e ainda nao tenho cache para essa busca.",
+            en="The news source is temporarily limited and I do not have a cache entry for this query yet.",
+            es="La fuente de noticias esta temporalmente limitada y todavia no tengo cache para esta busqueda.",
+        )
+    message_text = localized_text(
+        locale_code,
+        pt=f"Nao consegui consultar noticias em tempo real sobre {query} agora. {detail}",
+        en=f"I could not fetch real-time news about {query} right now. {detail}",
+        es=f"No pude consultar noticias en tiempo real sobre {query} ahora. {detail}",
+    )
+    return message_text.strip(), "news_error", None
+
+
+def build_direct_weather_response(
+    message: str,
+    runtime_context: dict[str, Any],
+    locale_code: str,
+) -> tuple[str, str, dict[str, Any] | None] | None:
+    if not is_weather_lookup_intent(message):
+        return None
+
+    weather = runtime_context.get("weather")
+    if isinstance(weather, dict) and weather.get("summary"):
+        return str(weather["summary"]), "open_meteo", None
+
+    weather_error = clean_text(runtime_context.get("weather_error"))
+    if weather_error:
+        location = extract_location_hint(message) or AURA_DEFAULT_LOCATION
+        response_text = localized_text(
+            locale_code,
+            pt=f"Nao consegui consultar o clima em tempo real de {location} agora.",
+            en=f"I could not fetch real-time weather for {location} right now.",
+            es=f"No pude consultar el clima en tiempo real de {location} ahora.",
+        )
+        return f"{response_text} Detalhe: {weather_error}", "open_meteo_error", None
+
+    return None
+
+
+def build_direct_reference_response(
+    message: str,
+    runtime_context: dict[str, Any],
+    locale_code: str,
+) -> tuple[str, str, dict[str, Any] | None] | None:
+    lookup = runtime_context.get("internet_lookup")
+    if not isinstance(lookup, dict) or lookup.get("intent") != "reference":
+        return None
+    if not (
+        text_has_any(normalize_intent_text(message), ("wikipedia", "wikipedia", "pesquise", "busque", "procure", "internet", "web"))
+        or is_reference_lookup_intent(message)
+    ):
+        return None
+
+    if lookup.get("summary"):
+        title = clean_text(lookup.get("title") or lookup.get("query"))
+        url = clean_text(lookup.get("url"))
+        intro = localized_text(
+            locale_code,
+            pt=f"Segundo a Wikipedia, {title}:",
+            en=f"According to Wikipedia, {title}:",
+            es=f"Segun Wikipedia, {title}:",
+        )
+        link = f"\nFonte: {url}" if url else ""
+        return f"{intro} {lookup['summary']}{link}", "wikipedia_search", None
+
+    if lookup.get("error"):
+        response_text = localized_text(
+            locale_code,
+            pt="Nao consegui consultar a Wikipedia agora.",
+            en="I could not query Wikipedia right now.",
+            es="No pude consultar Wikipedia ahora.",
+        )
+        return (
+            f"{response_text} "
+            f"{sanitize_connector_error(lookup.get('error'), clean_text(lookup.get('connector_id')))}",
+            "wikipedia_error",
+            None,
+        )
+    return None
+
+
+def extract_cep_value(message: str) -> str:
+    match = re.search(r"\b(\d{5})-?(\d{3})\b", message)
+    return f"{match.group(1)}{match.group(2)}" if match else ""
+
+
+def build_direct_cep_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    cep = extract_cep_value(message)
+    if not cep or "cep" not in normalize_intent_text(message):
+        return None
+    try:
+        response = requests.get(f"https://brasilapi.com.br/api/cep/v2/{cep}", timeout=15)
+        if not response.ok:
+            raise RuntimeError(f"BrasilAPI CEP: {response.status_code}")
+        payload = response.json()
+        street = clean_text(payload.get("street"))
+        neighborhood = clean_text(payload.get("neighborhood"))
+        city = clean_text(payload.get("city"))
+        state = clean_text(payload.get("state"))
+        location = ", ".join(part for part in [street, neighborhood, city, state] if part)
+        return f"O CEP {cep} fica em {location}.", "brasilapi_cep", None
+    except Exception as error:
+        return f"Nao consegui consultar esse CEP agora. {sanitize_connector_error(error, 'brasilapi_cep')}", "brasilapi_cep_error", None
+
+
+def extract_ddd_value(message: str) -> str:
+    match = re.search(r"\bddd\s*(\d{2})\b", normalize_intent_text(message))
+    return match.group(1) if match else ""
+
+
+def build_direct_ddd_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    ddd = extract_ddd_value(message)
+    if not ddd:
+        return None
+    try:
+        response = requests.get(f"https://brasilapi.com.br/api/ddd/v1/{ddd}", timeout=15)
+        if not response.ok:
+            raise RuntimeError(f"BrasilAPI DDD: {response.status_code}")
+        payload = response.json()
+        state = clean_text(payload.get("state"))
+        cities = [clean_text(city) for city in (payload.get("cities") or []) if clean_text(city)]
+        preview = ", ".join(cities[:8])
+        return f"O DDD {ddd} pertence a {state}. Algumas cidades: {preview}.", "brasilapi_ddd", None
+    except Exception as error:
+        return f"Nao consegui consultar esse DDD agora. {sanitize_connector_error(error, 'brasilapi_ddd')}", "brasilapi_ddd_error", None
+
+
+def extract_holiday_year(message: str) -> int:
+    match = re.search(r"\b(20\d{2})\b", message)
+    if match:
+        return int(match.group(1))
+    return datetime.now().year
+
+
+def build_direct_holiday_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("feriado", "feriados", "holiday", "holidays")):
+        return None
+
+    year = extract_holiday_year(message)
+    try:
+        response = requests.get(f"https://brasilapi.com.br/api/feriados/v1/{year}", timeout=15)
+        if not response.ok:
+            response = requests.get(f"https://date.nager.at/api/v3/PublicHolidays/{year}/BR", timeout=15)
+        if not response.ok:
+            raise RuntimeError(f"Holiday API: {response.status_code}")
+        payload = response.json()
+        holidays = payload if isinstance(payload, list) else []
+        today = datetime.now().date().isoformat()
+        upcoming = [
+            item
+            for item in holidays
+            if isinstance(item, dict) and clean_text(item.get("date")) >= today
+        ] or holidays
+        lines = []
+        for item in upcoming[:6]:
+            if not isinstance(item, dict):
+                continue
+            name = clean_text(item.get("name") or item.get("localName"))
+            date_value = clean_text(item.get("date"))
+            if name and date_value:
+                lines.append(f"- {date_value}: {name}")
+        if not lines:
+            return f"Nao encontrei feriados para {year}.", "holiday_lookup", None
+        return f"Feriados no Brasil em {year}:\n" + "\n".join(lines), "holiday_lookup", None
+    except Exception as error:
+        return f"Nao consegui consultar feriados agora. {sanitize_connector_error(error, 'holiday_lookup')}", "holiday_lookup_error", None
+
+
+def build_direct_air_quality_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("qualidade do ar", "poluicao", "poluicao do ar", "air quality")):
+        return None
+
+    location = extract_explicit_weather_location(message) or extract_location_hint(message)
+    try:
+        geo = geocode_location(location, locale_code=locale_code)
+        response = requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={
+                "latitude": geo["latitude"],
+                "longitude": geo["longitude"],
+                "current": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,us_aqi",
+                "timezone": "auto",
+            },
+            timeout=15,
+        )
+        if not response.ok:
+            raise RuntimeError(f"Open-Meteo Air Quality: {response.status_code}")
+        payload = response.json()
+        current = payload.get("current", {}) if isinstance(payload, dict) else {}
+        city_label = ", ".join(item for item in [geo.get("name"), geo.get("admin1"), geo.get("country")] if item)
+        return (
+            f"Qualidade do ar em {city_label}: AQI {current.get('us_aqi')}, "
+            f"PM2.5 {current.get('pm2_5')} ug/m3 e PM10 {current.get('pm10')} ug/m3.",
+            "open_meteo_air_quality",
+            None,
+        )
+    except Exception as error:
+        return f"Nao consegui consultar a qualidade do ar agora. {sanitize_connector_error(error, 'open_meteo_air_quality')}", "open_meteo_air_quality_error", None
+
+
+def extract_after_terms(message: str, terms: tuple[str, ...]) -> str:
+    cleaned = clean_text(message)
+    normalized = normalize_intent_text(cleaned)
+    for term in terms:
+        normalized_term = normalize_intent_text(term)
+        index = normalized.find(normalized_term)
+        if index >= 0:
+            candidate = cleaned[index + len(term):]
+            candidate = re.sub(r"^(?:sobre|de|do|da|dos|das|o|a|um|uma|para|pra)\s+", "", candidate, flags=re.IGNORECASE)
+            return clean_text(candidate).strip(" ?.!,:;")
+    return ""
+
+
+def build_movie_recommendation_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    # Recomendacoes simples ficam locais para responder rapido mesmo sem chave de API de filmes.
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("filme", "movie")):
+        return None
+    if not text_has_any(normalized, ("indica", "indique", "recomenda", "recomende", "sugere", "sugira", "assistir", "ver")):
+        return None
+
+    if text_has_any(normalized, ("comedia romantica", "romance comedia", "romcom", "romantica")):
+        picks = [
+            ("Questao de Tempo", "romance leve, divertido e emocionante, com uma ideia de viagem no tempo bem humana"),
+            ("10 Coisas que Eu Odeio em Voce", "classico adolescente espirituoso, rapido e muito carismatico"),
+            ("Simplesmente Amor", "varias historias romanticas costuradas com humor e clima acolhedor"),
+            ("Como Perder um Homem em 10 Dias", "comedia romantica direta, bem anos 2000, boa para ver sem peso"),
+        ]
+        intro = "Eu iria de comedia romantica leve. Minhas melhores apostas:"
+    else:
+        picks = [
+            ("A Vida Secreta de Walter Mitty", "aventura leve, inspiradora e facil de gostar"),
+            ("O Grande Hotel Budapeste", "comedia visual, estilosa e muito bem ritmada"),
+            ("Questao de Tempo", "romance com humor e uma historia bem calorosa"),
+        ]
+        intro = "Posso te indicar estes filmes que costumam funcionar bem:"
+
+    lines = [f"{index}. {title} - {reason}." for index, (title, reason) in enumerate(picks, start=1)]
+    return f"{intro}\n" + "\n".join(lines), "movie_recommendation", None
+
+
+def search_tvmaze_show(query: str) -> dict[str, Any] | None:
+    response = requests.get(
+        "https://api.tvmaze.com/search/shows",
+        params={"q": query},
+        timeout=15,
+    )
+    if not response.ok:
+        raise RuntimeError(f"TVMaze: {response.status_code}")
+    payload = response.json()
+    if not isinstance(payload, list) or not payload:
+        return None
+    show = payload[0].get("show") if isinstance(payload[0], dict) else None
+    return show if isinstance(show, dict) else None
+
+
+def build_series_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("serie", "series", "seriado", "temporada", "episodio")):
+        return None
+    query = extract_after_terms(message, ("serie", "série", "seriado", "sobre", "me fale sobre", "me fala sobre"))
+    if not query or normalize_intent_text(query) in {"serie", "series", "seriado"}:
+        return None
+    try:
+        show = search_tvmaze_show(query)
+        if not show:
+            return None
+        name = clean_text(show.get("name"))
+        genres = ", ".join(show.get("genres") or [])
+        status = clean_text(show.get("status"))
+        premiered = clean_text(show.get("premiered"))
+        summary = strip_html_tags(show.get("summary"))
+        network = show.get("network") if isinstance(show.get("network"), dict) else show.get("webChannel")
+        network_name = clean_text(network.get("name")) if isinstance(network, dict) else ""
+        parts = [f"{name}"]
+        if premiered:
+            parts.append(f"estreou em {premiered}")
+        if status:
+            parts.append(f"status: {status}")
+        if genres:
+            parts.append(f"generos: {genres}")
+        if network_name:
+            parts.append(f"canal/plataforma: {network_name}")
+        text = ". ".join(parts) + "."
+        if summary:
+            text = f"{text}\n{summary}"
+        return text, "tvmaze_show", None
+    except Exception as error:
+        return f"Nao consegui consultar essa serie agora. {sanitize_connector_error(error, 'tvmaze')}", "tvmaze_error", None
+
+
+def search_jikan(endpoint: str, query: str) -> dict[str, Any] | None:
+    response = requests.get(
+        f"https://api.jikan.moe/v4/{endpoint}",
+        params={"q": query, "limit": 1},
+        timeout=15,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Jikan: {response.status_code}")
+    payload = response.json()
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list) or not data:
+        return None
+    return data[0] if isinstance(data[0], dict) else None
+
+
+def build_anime_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("anime", "manga", "personagem de anime", "personagem do anime")):
+        return None
+    is_character = text_has_any(normalized, ("personagem", "character"))
+    terms = ("personagem", "anime", "manga", "sobre", "me fale sobre", "me fala sobre")
+    query = extract_after_terms(message, terms) or clean_reference_query(message)
+    if not query:
+        return None
+    try:
+        item = search_jikan("characters" if is_character else "anime", query)
+        if not item:
+            return None
+        if is_character:
+            name = clean_text(item.get("name"))
+            about = strip_html_tags(item.get("about"))
+            favorites = item.get("favorites")
+            text = f"{name} e um personagem catalogado no MyAnimeList via Jikan."
+            if favorites:
+                text += f" Ele aparece com {favorites} favoritos na base."
+            if about:
+                text += f"\n{about[:900]}"
+            return text, "jikan_character", None
+
+        title = clean_text(item.get("title") or item.get("title_english") or item.get("title_japanese"))
+        anime_type = clean_text(item.get("type"))
+        episodes = item.get("episodes")
+        status = clean_text(item.get("status"))
+        score = item.get("score")
+        synopsis = strip_html_tags(item.get("synopsis"))
+        text = f"{title}"
+        details = [part for part in [anime_type, f"{episodes} episodios" if episodes else "", status, f"nota {score}" if score else ""] if part]
+        if details:
+            text += " - " + ", ".join(details)
+        text += "."
+        if synopsis:
+            text += f"\n{synopsis[:900]}"
+        return text, "jikan_anime", None
+    except Exception as error:
+        return f"Nao consegui consultar anime/personagem agora. {sanitize_connector_error(error, 'jikan')}", "jikan_error", None
+
+
+def search_steam_game(query: str) -> dict[str, Any] | None:
+    search_response = requests.get(
+        "https://store.steampowered.com/api/storesearch/",
+        params={"term": query, "cc": "BR", "l": "portuguese"},
+        timeout=15,
+    )
+    if not search_response.ok:
+        raise RuntimeError(f"Steam search: {search_response.status_code}")
+    search_payload = search_response.json()
+    items = search_payload.get("items") if isinstance(search_payload, dict) else None
+    if not isinstance(items, list) or not items:
+        return None
+    first = items[0] if isinstance(items[0], dict) else {}
+    app_id = first.get("id")
+    if not app_id:
+        return first
+    detail_response = requests.get(
+        "https://store.steampowered.com/api/appdetails",
+        params={"appids": app_id, "cc": "BR", "l": "portuguese"},
+        timeout=15,
+    )
+    if not detail_response.ok:
+        return first
+    detail_payload = detail_response.json()
+    app_payload = detail_payload.get(str(app_id)) if isinstance(detail_payload, dict) else None
+    data = app_payload.get("data") if isinstance(app_payload, dict) and app_payload.get("success") else None
+    if isinstance(data, dict):
+        data.setdefault("appid", app_id)
+        return data
+    return first
+
+
+def build_game_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("jogo", "game", "games", "steam", "lancamento de jogo", "lançamento de jogo")):
+        return None
+    query = extract_after_terms(message, ("jogo", "game", "steam", "sobre", "me fale sobre", "me fala sobre", "lancamento", "lançamento"))
+    if not query:
+        return None
+    try:
+        game = search_steam_game(query)
+        if not game:
+            return None
+        name = clean_text(game.get("name"))
+        description = strip_html_tags(game.get("short_description"))
+        release = game.get("release_date") if isinstance(game.get("release_date"), dict) else {}
+        release_text = clean_text(release.get("date")) if isinstance(release, dict) else ""
+        coming_soon = bool(release.get("coming_soon")) if isinstance(release, dict) else False
+        genres = ", ".join(clean_text(item.get("description")) for item in (game.get("genres") or []) if isinstance(item, dict) and clean_text(item.get("description")))
+        price = game.get("price_overview") if isinstance(game.get("price_overview"), dict) else {}
+        price_text = clean_text(price.get("final_formatted")) if isinstance(price, dict) else ""
+        text = f"{name}"
+        details = []
+        if release_text:
+            details.append(("lancamento previsto" if coming_soon else "lancado") + f": {release_text}")
+        if genres:
+            details.append(f"generos: {genres}")
+        if price_text:
+            details.append(f"preco na Steam: {price_text}")
+        if details:
+            text += " - " + "; ".join(details)
+        text += "."
+        if description:
+            text += f"\n{description}"
+        return text, "steam_store", None
+    except Exception as error:
+        return f"Nao consegui consultar esse jogo agora. {sanitize_connector_error(error, 'steam')}", "steam_error", None
+
+
+def build_character_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    if not text_has_any(normalized, ("personagem", "marvel", "dc comics", "super heroi", "super-heroi")):
+        return None
+    if text_has_any(normalized, ("anime", "manga")):
+        return build_anime_response(message, locale_code)
+    query = clean_reference_query(message)
+    if not query:
+        return None
+    if "marvel" in normalized and "marvel" not in normalize_intent_text(query):
+        query = f"{query} Marvel"
+    try:
+        lookup = run_wikipedia_lookup(query, locale_code)
+        if lookup and lookup.get("summary"):
+            title = clean_text(lookup.get("title") or query)
+            return f"{title}: {lookup['summary']}", "wikipedia_character", None
+    except Exception:
+        return None
+    return None
+
+
+def build_safe_medicine_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    # Saude e medicamento exigem resposta conservadora: apoio de bula, sem dose personalizada inventada.
+    normalized = normalize_intent_text(message)
+    drug_terms = ("dipirona", "paracetamol", "ibuprofeno", "remedio", "medicamento")
+    health_terms = ("dor de cabeca", "febre", "dor", "enxaqueca", "alergia")
+    dose_terms = ("dosagem", "dose", "tomar", "quanto", "posso")
+    has_drug = text_has_any(normalized, drug_terms)
+    has_health_dose_question = text_has_any(normalized, health_terms) and text_has_any(normalized, dose_terms)
+    if not (has_drug or has_health_dose_question):
+        return None
+
+    drug = "dipirona" if "dipirona" in normalized else "paracetamol" if "paracetamol" in normalized else "ibuprofeno" if "ibuprofeno" in normalized else "medicamento"
+    concentration_match = re.search(r"(\d+(?:[,.]\d+)?)\s*(?:mg\s*/\s*ml|mg/ml|mg por ml|mg)", normalized)
+    concentration = concentration_match.group(0) if concentration_match else ""
+
+    label_note = ""
+    if drug != "dipirona":
+        try:
+            response = requests.get(
+                "https://dailymed.nlm.nih.gov/dailymed/services/v2/drugnames.json",
+                params={"drug_name": drug},
+                timeout=15,
+            )
+            if response.ok:
+                label_note = " Encontrei referencia de bula no DailyMed, mas a dose ainda depende da apresentacao exata do produto."
+        except Exception:
+            label_note = ""
+
+    if not concentration:
+        return (
+            f"Para {drug}, eu nao vou chutar dose sem a concentracao do frasco. Em medicamento liquido, a quantidade muda conforme mg/mL, mg por gota, idade, peso, doencas, alergias e outros remedios. Confira a bula do produto exato ou fale com um farmaceutico/medico. Se houver falta de ar, alergia, sonolencia intensa, dor muito forte, febre persistente ou piora rapida, procure atendimento.{label_note}",
+            "medicine_safety",
+            None,
+        )
+
+    return (
+        f"Voce informou {concentration}, mas ainda assim eu nao devo definir uma dose personalizada por aqui. Use a posologia da bula desse frasco ou confirme com um profissional, porque gotas e mL variam por fabricante e concentracao. Posso te ajudar a interpretar a bula se voce me mandar exatamente o texto de posologia do rotulo.",
+        "medicine_safety",
+        None,
+    )
+
+
+def build_calculation_response(message: str, locale_code: str) -> tuple[str, str, dict[str, Any] | None] | None:
+    normalized = normalize_intent_text(message)
+    percent_match = re.search(r"(\d+(?:[,.]\d+)?)\s*%\s*(?:de|do|da)\s*(\d+(?:[,.]\d+)?)", normalized)
+    if percent_match:
+        percent = float(percent_match.group(1).replace(",", "."))
+        base = float(percent_match.group(2).replace(",", "."))
+        result = base * percent / 100
+        return f"{percent:g}% de {base:g} e {result:g}.", "calculator", None
+
+    split_match = re.search(r"(?:dividir|divide|rachar)\s+(?:a\s+)?(?:conta\s+)?(?:de\s+)?(\d+(?:[,.]\d+)?)\s+(?:por|para|entre)\s+(\d+)", normalized)
+    if split_match:
+        total = float(split_match.group(1).replace(",", "."))
+        people = int(split_match.group(2))
+        if people > 0:
+            return f"Dividindo {total:g} por {people}, fica {total / people:.2f} para cada pessoa.", "calculator", None
+    return None
+
+
+def build_direct_personal_api_response(
+    message: str,
+    runtime_context: dict[str, Any],
+    locale_code: str,
+) -> tuple[str, str, dict[str, Any] | None] | None:
+    for builder in (
+        build_safe_medicine_response,
+        build_calculation_response,
+        build_movie_recommendation_response,
+        build_anime_response,
+        build_series_response,
+        build_game_response,
+        build_character_response,
+        build_direct_cep_response,
+        build_direct_ddd_response,
+        build_direct_holiday_response,
+        build_direct_air_quality_response,
+    ):
+        response = builder(message, locale_code)
+        if response:
+            return response
+    return None
+
+
+def build_direct_runtime_response(
+    message: str,
+    runtime_context: dict[str, Any],
+    locale_code: str,
+) -> tuple[str, str, dict[str, Any] | None] | None:
+    # Dados em tempo real devem responder direto da fonte para evitar recusas do LLM.
+    for builder in (
+        build_direct_news_response,
+        build_direct_weather_response,
+        build_direct_personal_api_response,
+        build_direct_reference_response,
+    ):
+        response = builder(message, runtime_context, locale_code)
+        if response:
+            return response
+    return None
 
 
 def home_assistant_enabled() -> bool:
@@ -2325,9 +4885,13 @@ def normalize_device_domain(device: str) -> str:
 def normalize_home_action(action: str) -> str:
     normalized = str(action or "").strip().lower()
     mapping = {
+        "turnon": "turn_on",
+        "turn_on": "turn_on",
         "ligar": "turn_on",
         "acender": "turn_on",
         "ativar": "turn_on",
+        "turnoff": "turn_off",
+        "turn_off": "turn_off",
         "desligar": "turn_off",
         "apagar": "turn_off",
         "desativar": "turn_off",
@@ -2362,6 +4926,63 @@ def get_home_assistant_headers() -> dict[str, str]:
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
+
+
+def build_home_assistant_not_configured_response() -> dict[str, Any]:
+    return {
+        "success": False,
+        "configured": False,
+        "mode": "not_configured",
+        "error": "Home Assistant nao configurado. Defina HOME_ASSISTANT_URL e HOME_ASSISTANT_TOKEN.",
+    }
+
+
+def summarize_home_assistant_light(state: dict[str, Any]) -> dict[str, Any]:
+    attributes = state.get("attributes") if isinstance(state.get("attributes"), dict) else {}
+    entity_id = str(state.get("entity_id") or "").strip()
+    brightness = attributes.get("brightness")
+    brightness_pct = None
+    if isinstance(brightness, (int, float)):
+        brightness_pct = max(0, min(round((brightness / 255) * 100), 100))
+    return {
+        "entity_id": entity_id,
+        "name": str(attributes.get("friendly_name") or entity_id or "Lampada").strip(),
+        "state": str(state.get("state") or "unknown").strip(),
+        "brightness": brightness,
+        "brightness_pct": brightness_pct,
+        "supported_color_modes": attributes.get("supported_color_modes") or [],
+        "color_mode": attributes.get("color_mode"),
+        "rgb_color": attributes.get("rgb_color"),
+        "effect": attributes.get("effect"),
+        "effect_list": attributes.get("effect_list") or [],
+        "attributes": {
+            "friendly_name": attributes.get("friendly_name"),
+            "supported_color_modes": attributes.get("supported_color_modes") or [],
+            "color_mode": attributes.get("color_mode"),
+            "brightness": brightness,
+        },
+    }
+
+
+def fetch_home_assistant_state(entity_id: str) -> dict[str, Any]:
+    if not home_assistant_enabled():
+        raise ValueError("Home Assistant nao configurado no ambiente.")
+    clean_entity_id = str(entity_id or "").strip().lower()
+    if not clean_entity_id.startswith("light."):
+        raise ValueError("A entidade precisa comecar com light.")
+    response = requests.get(
+        f"{HOME_ASSISTANT_URL}/api/states/{clean_entity_id}",
+        headers=get_home_assistant_headers(),
+        timeout=15,
+        verify=HOME_ASSISTANT_VERIFY_SSL,
+    )
+    if response.status_code == 404:
+        raise ValueError(f"Entidade nao encontrada no Home Assistant: {clean_entity_id}")
+    if not response.ok:
+        raise RuntimeError(
+            f"Erro Home Assistant ao consultar {clean_entity_id}: {response.status_code} {response.text}"
+        )
+    return response.json()
 
 
 def get_simulated_device_state(entity_id: str, device: str, room: str) -> dict[str, Any]:
@@ -2469,6 +5090,11 @@ def set_simulated_device_state(
     room: str = "",
     explicit_entity_id: str = "",
     brightness_pct: int | None = None,
+    color_hex: str = "",
+    rgb_color: list[int] | None = None,
+    color_temperature_kelvin: int | None = None,
+    effect: str = "",
+    mode: str = "",
 ) -> dict[str, Any]:
     entity_id = build_entity_id(device, room, explicit_entity_id)
     normalized_action = normalize_home_action(action)
@@ -2483,6 +5109,16 @@ def set_simulated_device_state(
 
     if brightness_pct is not None:
         state["brightness_pct"] = max(0, min(int(brightness_pct), 100))
+    if color_hex:
+        state["color_hex"] = color_hex
+    if rgb_color is not None:
+        state["rgb_color"] = rgb_color
+    if color_temperature_kelvin is not None:
+        state["color_temperature_kelvin"] = max(2700, min(int(color_temperature_kelvin), 6500))
+    if effect:
+        state["effect"] = effect
+    if mode:
+        state["mode"] = mode
 
     SIMULATED_SMART_HOME_STATE[entity_id] = state
     return {
@@ -2500,6 +5136,11 @@ def control_home_assistant_device(
     room: str = "",
     explicit_entity_id: str = "",
     brightness_pct: int | None = None,
+    color_hex: str = "",
+    rgb_color: list[int] | None = None,
+    color_temperature_kelvin: int | None = None,
+    effect: str = "",
+    mode: str = "",
 ) -> dict[str, Any]:
     entity_id = build_entity_id(device, room, explicit_entity_id)
     normalized_action = normalize_home_action(action)
@@ -2511,6 +5152,11 @@ def control_home_assistant_device(
             room=room,
             explicit_entity_id=explicit_entity_id,
             brightness_pct=brightness_pct,
+            color_hex=color_hex,
+            rgb_color=rgb_color,
+            color_temperature_kelvin=color_temperature_kelvin,
+            effect=effect,
+            mode=mode,
         )
 
     if normalized_action == "status":
@@ -2549,6 +5195,14 @@ def control_home_assistant_device(
     payload: dict[str, Any] = {"entity_id": entity_id}
     if brightness_pct is not None:
         payload["brightness_pct"] = max(0, min(int(brightness_pct), 100))
+    if domain == "light" and normalized_action == "turn_on":
+        normalized_mode = str(mode or "").strip().lower()
+        if rgb_color is not None and normalized_mode != "white":
+            payload["rgb_color"] = [max(0, min(int(value), 255)) for value in rgb_color[:3]]
+        if color_temperature_kelvin is not None and normalized_mode in {"", "white"}:
+            payload["color_temp_kelvin"] = max(2700, min(int(color_temperature_kelvin), 6500))
+        if effect:
+            payload["effect"] = effect
 
     response = requests.post(
         f"{HOME_ASSISTANT_URL}/api/services/{domain}/{service}",
@@ -2576,11 +5230,8 @@ AURA_GEMINI_TOOLS = [
     create_meeting_plan,
     recommend_light_signal,
     control_home_assistant_device,
-    lookup_knowledge_base,
     get_current_weather,
     get_current_time_for_location,
-    invoke_registered_api_connector,
-    connector_training_summary,
 ]
 
 
@@ -2665,48 +5316,6 @@ def ask_gemini(message: str, history: list[dict[str, str]], system_prompt: str =
     return response_text or "Desculpe, nao consegui gerar uma resposta agora."
 
 
-def is_quota_error(error: Exception) -> bool:
-    normalized = str(error).lower()
-    return (
-        "resource_exhausted" in normalized
-        or "quota" in normalized
-        or "rate limit" in normalized
-        or "429" in normalized
-    )
-
-
-def is_timeout_error(error: Exception) -> bool:
-    normalized = str(error).lower()
-    return (
-        "timeout" in normalized
-        or "timed out" in normalized
-        or "deadline exceeded" in normalized
-        or "aborterror" in normalized
-        or "408" in normalized
-        or "504" in normalized
-    )
-
-
-def is_server_error(error: Exception) -> bool:
-    normalized = str(error).lower()
-    status_code = getattr(error, "status_code", None)
-    if isinstance(status_code, int) and 500 <= status_code < 600:
-        return True
-    return (
-        " 500" in normalized
-        or " 502" in normalized
-        or " 503" in normalized
-        or " 504" in normalized
-        or "internal" in normalized
-        or "unavailable" in normalized
-        or "server error" in normalized
-    )
-
-
-def should_fallback_to_llama(error: Exception) -> bool:
-    return is_quota_error(error) or is_timeout_error(error) or is_server_error(error)
-
-
 def extract_user_name_hint(message: str) -> str:
     text = clean_text(message)
     match = re.search(
@@ -2758,6 +5367,7 @@ def build_local_aura_fallback_response(
     weather_error = runtime_context.get("weather_error")
     time_context = runtime_context.get("time")
     time_error = runtime_context.get("time_error")
+    internet_lookup = runtime_context.get("internet_lookup")
     knowledge_matches = runtime_context.get("knowledge_matches", [])
 
     if weather_context:
@@ -2787,6 +5397,15 @@ def build_local_aura_fallback_response(
             "A fonte externa de horario nao respondeu neste momento. "
             "Se quiser, eu posso tentar novamente em instantes."
         )
+
+    if isinstance(internet_lookup, dict) and internet_lookup.get("intent") == "news":
+        if internet_lookup.get("summary"):
+            return f"Encontrei estas noticias recentes sobre {internet_lookup.get('query') or AURA_NEWS_DEFAULT_QUERY}:\n{internet_lookup['summary']}"
+        if internet_lookup.get("error"):
+            return (
+                f"Nao consegui consultar noticias em tempo real sobre {internet_lookup.get('query') or AURA_NEWS_DEFAULT_QUERY} agora. "
+                f"Detalhe: {internet_lookup.get('error')}"
+            )
 
     if knowledge_matches and text_has_any(normalized, ("luz", "semantica", "ilumin")):
         semantic_entry = next(
@@ -3220,6 +5839,131 @@ def ask_llama(
     return "Desculpe, nao consegui gerar uma resposta agora."
 
 
+def ask_groq(
+    message: str,
+    history: list[dict[str, str]],
+    payload: dict[str, Any],
+    system_prompt: str = SYSTEM_PROMPT,
+) -> str:
+    client = get_groq_client()
+    model = str(payload.get("model") or payload.get("groqModel") or GROQ_MODEL).strip()
+    instructions = str(payload.get("instructions") or system_prompt).strip()
+    max_completion_tokens = int(
+        payload.get("maxCompletionTokens") or GROQ_MAX_COMPLETION_TOKENS
+    )
+    temperature = float(payload.get("temperature") or GROQ_TEMPERATURE)
+
+    response = client.chat.completions.create(
+        model=model,
+        messages=build_llama_messages(message, history, instructions),
+        temperature=temperature,
+        max_completion_tokens=max_completion_tokens,
+    )
+    choices = getattr(response, "choices", None) or []
+    if choices:
+        message_content = getattr(choices[0].message, "content", "")
+        response_text = normalize_chat_completion_content(message_content)
+        if response_text:
+            return response_text
+    return "Desculpe, nao consegui gerar uma resposta agora."
+
+
+def runtime_context_has_verified_data(runtime_context: dict[str, Any]) -> bool:
+    internet_lookup = runtime_context.get("internet_lookup")
+    return bool(
+        runtime_context.get("weather")
+        or runtime_context.get("time")
+        or (
+            isinstance(internet_lookup, dict)
+            and internet_lookup.get("summary")
+        )
+    )
+
+
+def provider_response_is_unhelpful(response_text: str, runtime_context: dict[str, Any]) -> bool:
+    normalized = normalize_intent_text(response_text)
+    if not normalized:
+        return True
+    if not runtime_context_has_verified_data(runtime_context):
+        return False
+    refusal_terms = (
+        "nao consigo",
+        "nao tenho acesso",
+        "nao posso acessar",
+        "nao consigo te dar",
+        "verifique em um site",
+        "site de noticias",
+        "aplicativo de noticias",
+        "i cannot access",
+        "i can't access",
+        "i do not have access",
+        "check a news site",
+        "no puedo acceder",
+        "no tengo acceso",
+    )
+    return text_has_any(normalized, refusal_terms)
+
+
+def ask_chat_provider(
+    provider: str,
+    user_message: str,
+    effective_message: str,
+    history: list[dict[str, str]],
+    payload: dict[str, Any],
+    system_prompt: str,
+    runtime_context: dict[str, Any],
+) -> str:
+    if provider == "gemini":
+        response_text = ask_gemini(effective_message, history, system_prompt=system_prompt)
+    elif provider == "openai":
+        response_text = ask_openai(effective_message, history, payload, system_prompt=system_prompt)
+    elif provider == "llama":
+        response_text = ask_llama(effective_message, history, payload, system_prompt=system_prompt)
+    elif provider == "groq":
+        response_text = ask_groq(effective_message, history, payload, system_prompt=system_prompt)
+    elif provider == "local":
+        response_text = build_local_aura_fallback_response(user_message, history, runtime_context)
+    else:
+        raise ValueError(f"Provider invalido: {provider}")
+
+    if provider != "local" and provider_response_is_unhelpful(response_text, runtime_context):
+        raise RuntimeError(f"Resposta inutil do provider {provider}.")
+    return response_text
+
+
+def generate_with_provider_order(
+    requested_provider: str,
+    user_message: str,
+    effective_message: str,
+    history: list[dict[str, str]],
+    payload: dict[str, Any],
+    system_prompt: str,
+    runtime_context: dict[str, Any],
+) -> tuple[str, str]:
+    errors: list[str] = []
+    for provider in resolve_chat_provider_order(requested_provider):
+        try:
+            response_text = ask_chat_provider(
+                provider,
+                user_message,
+                effective_message,
+                history,
+                payload,
+                system_prompt,
+                runtime_context,
+            )
+            provider_used = provider if provider == requested_provider else f"{provider}_fallback"
+            return response_text, provider_used
+        except Exception as error:
+            errors.append(f"{provider}: {clean_text(error)}")
+            print(f"Falha no provider {provider}: {error}")
+
+    fallback_text = build_local_aura_fallback_response(user_message, history, runtime_context)
+    if fallback_text:
+        return fallback_text, "local_fallback"
+    raise RuntimeError("Nenhum provider de chat respondeu. " + " | ".join(errors))
+
+
 def get_openai_client() -> OpenAI:
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
@@ -3237,6 +5981,15 @@ def get_llama_client() -> Any:
     if LLAMA_API_BASE_URL:
         client_kwargs["base_url"] = LLAMA_API_BASE_URL
     return LlamaAPIClient(**client_kwargs)
+
+
+def get_groq_client() -> Any:
+    if not GROQ_API_KEY:
+        raise ValueError("GROQ_API_KEY nao definido no ambiente.")
+    if Groq is None:
+        detail = clean_text(GROQ_IMPORT_ERROR) or "modulo groq nao encontrado."
+        raise ValueError(f"SDK do Groq indisponivel no ambiente atual: {detail}")
+    return Groq(api_key=GROQ_API_KEY)
 
 
 def get_gemini_client() -> genai.Client:
@@ -3964,12 +6717,38 @@ def generate_response(
         client_context=client_context,
         locale_code=response_locale,
     )
+    if is_music_next_request_candidate(message, client_context):
+        response_text = build_music_next_response_text(response_locale, client_context)
+        return (
+            response_text,
+            "music_next" if client_has_active_music(client_context) else "music_next_unavailable",
+            build_music_control_payload("next") if client_has_active_music(client_context) else None,
+        )
+
+    if is_music_previous_request_candidate(message, client_context):
+        response_text = build_music_previous_response_text(response_locale, client_context)
+        return (
+            response_text,
+            "music_previous" if client_has_active_music(client_context) and client_has_previous_music(client_context) else "music_previous_unavailable",
+            build_music_control_payload("previous")
+            if client_has_active_music(client_context) and client_has_previous_music(client_context)
+            else None,
+        )
+
     if is_music_stop_request_candidate(message):
         return (
             build_music_stop_response_text(response_locale),
             "music_stop",
             build_music_stop_payload(),
         )
+
+    memory_result = handle_memory_capture(message, response_locale)
+    if memory_result:
+        return memory_result
+
+    direct_response = build_direct_runtime_response(message, runtime_context, response_locale)
+    if direct_response:
+        return direct_response
 
     effective_message = build_augmented_message(message, runtime_context)
     music_result = resolve_music_playback(message, history, locale_code=response_locale)
@@ -3980,76 +6759,16 @@ def generate_response(
             music_result.get("music") if isinstance(music_result.get("music"), dict) else None,
         )
 
-    if provider == "llama":
-        return (
-            ask_llama(effective_message, history, payload, system_prompt=effective_system_prompt),
-            "llama",
-            None,
-        )
-
-    if provider == "openai":
-        return (
-            ask_openai(effective_message, history, payload, system_prompt=effective_system_prompt),
-            "openai",
-            None,
-        )
-
-    try:
-        return ask_gemini(effective_message, history, system_prompt=effective_system_prompt), "gemini", None
-    except Exception as gemini_error:
-        print(f"Falha no provider Gemini: {gemini_error}")
-
-        if should_fallback_to_llama(gemini_error) and llama_enabled():
-            try:
-                print("Tentando fallback de chat com Llama.")
-                return (
-                    ask_llama(
-                        effective_message,
-                        history,
-                        payload,
-                        system_prompt=effective_system_prompt,
-                    ),
-                    "llama_fallback",
-                    None,
-                )
-            except Exception as llama_error:
-                print(f"Falha no fallback Llama: {llama_error}")
-
-        if openai_enabled():
-            try:
-                print("Tentando fallback de chat com OpenAI.")
-                return (
-                    ask_openai(
-                        effective_message,
-                        history,
-                        payload,
-                        system_prompt=effective_system_prompt,
-                    ),
-                    "openai_fallback",
-                    None,
-                )
-            except Exception as openai_error:
-                print(f"Falha no fallback OpenAI: {openai_error}")
-
-        if "nao definido no ambiente" not in str(gemini_error).lower():
-            if is_quota_error(gemini_error):
-                print("Usando fallback local da Aura por cota do Gemini.")
-            else:
-                print("Usando fallback local da Aura por indisponibilidade do provider.")
-            fallback_text = build_local_aura_fallback_response(message, history, runtime_context)
-            if response_locale.startswith("en"):
-                fallback_text = (
-                    "I am temporarily in resilience mode. "
-                    "I can still help with focus, organization and product guidance while the main AI recovers."
-                )
-            elif response_locale.startswith("es"):
-                fallback_text = (
-                    "Estoy temporalmente en modo de resiliencia. "
-                    "Aun puedo ayudarte con enfoque, organizacion y orientacion del producto mientras la IA principal se recupera."
-                )
-            return fallback_text, "local_fallback", None
-
-        raise gemini_error
+    response_text, provider_used = generate_with_provider_order(
+        provider,
+        message,
+        effective_message,
+        history,
+        payload,
+        effective_system_prompt,
+        runtime_context,
+    )
+    return response_text, provider_used, None
 
 
 def translate_provider_error(error: Exception, provider: str, action: str) -> tuple[str, int]:
@@ -4137,6 +6856,7 @@ def health() -> tuple[str, int]:
 def api_health() -> ResponseReturnValue:
     knowledge_entries = load_knowledge_entries()
     connectors = load_api_connectors()
+    memory_entries = load_memory_entries()
     return jsonify(
         {
             "success": True,
@@ -4149,14 +6869,19 @@ def api_health() -> ResponseReturnValue:
                 "/api/music/next",
                 "/api/music/spotify/login",
                 "/api/music/spotify/callback",
+                "/api/ai/chat",
+                "/api/smart-home/lights/control",
+                "/api/home/light",
                 "/api/brain/status",
                 "/api/brain/knowledge",
+                "/api/brain/memory",
                 "/api/brain/connectors",
                 "/api/brain/connectors/invoke",
             ],
             "features": {
-                "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()),
-                "openai": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                "gemini": gemini_enabled(),
+                "groq": groq_enabled(),
+                "openai": openai_enabled(),
                 "llama": llama_enabled(),
                 "edge_tts": edge_tts_enabled(),
                 "speech_recognition": speech_recognition_enabled(),
@@ -4168,10 +6893,13 @@ def api_health() -> ResponseReturnValue:
                 "spotify_oauth": spotify_oauth_configured(),
                 "spotify_authenticated": spotify_user_authenticated(),
                 "youtube": youtube_configured(),
+                "youtube_related_search": YOUTUBE_RELATED_SEARCH_ENABLED,
                 "music_search": music_search_configured(),
             },
+            "provider_order": resolve_chat_provider_order(DEFAULT_PROVIDER),
             "brain": {
                 "knowledge_count": len(knowledge_entries),
+                "memory_count": len(memory_entries),
                 "connector_count": len(connectors),
                 "enabled_connector_count": sum(1 for connector in connectors if connector.get("enabled")),
             },
@@ -4179,16 +6907,269 @@ def api_health() -> ResponseReturnValue:
     )
 
 
+def parse_optional_int(value: Any, minimum: int, maximum: int) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        return max(minimum, min(int(value), maximum))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_rgb_color(value: Any, color_hex: str = "") -> list[int] | None:
+    if isinstance(value, list) and len(value) >= 3:
+        parsed: list[int] = []
+        for channel in value[:3]:
+            try:
+                parsed.append(max(0, min(int(channel), 255)))
+            except (TypeError, ValueError):
+                return None
+        return parsed
+
+    cleaned = str(color_hex or "").strip().lstrip("#")
+    if len(cleaned) == 6 and re.fullmatch(r"[0-9a-fA-F]{6}", cleaned):
+        return [
+            int(cleaned[0:2], 16),
+            int(cleaned[2:4], 16),
+            int(cleaned[4:6], 16),
+        ]
+    return None
+
+
+def infer_light_actions(message: str, answer: str = "") -> list[dict[str, Any]]:
+    text = normalize_intent_text(f"{message} {answer}")
+    if not text_has_any(text, ("luz", "lampada", "iluminacao", "light")):
+        return []
+    color_map = {
+        "azul": ("blue", [0, 110, 255]),
+        "blue": ("blue", [0, 110, 255]),
+        "vermelho": ("red", [255, 23, 23]),
+        "red": ("red", [255, 23, 23]),
+        "verde": ("green", [0, 240, 24]),
+        "green": ("green", [0, 240, 24]),
+        "roxo": ("purple", [168, 85, 247]),
+        "purple": ("purple", [168, 85, 247]),
+        "ciano": ("cyan", [21, 230, 230]),
+        "cyan": ("cyan", [21, 230, 230]),
+        "branco": ("white", [255, 255, 255]),
+        "white": ("white", [255, 255, 255]),
+        "ambar": ("amber", [255, 176, 0]),
+        "amarelo": ("yellow", [255, 255, 0]),
+    }
+    selected_color = ""
+    selected_rgb: list[int] | None = None
+    for token, color_data in color_map.items():
+        if token in text:
+            selected_color, selected_rgb = color_data
+            break
+
+    brightness = None
+    brightness_match = re.search(r"(\d{1,3})\s*%", text)
+    if brightness_match:
+        brightness = max(0, min(int(brightness_match.group(1)), 100))
+
+    if selected_color or brightness is not None or text_has_any(text, ("lig", "acend", "deslig", "apag")):
+        return [
+            {
+                "type": "light_set",
+                "target": "ecomind",
+                "color": selected_color,
+                "rgb": selected_rgb,
+                "brightness": brightness,
+                "power": not text_has_any(text, ("deslig", "apag")),
+            }
+        ]
+    return []
+
+
+@app.post("/api/ai/chat")
+def api_ai_chat() -> ResponseReturnValue:
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "error": "Payload invalido."}), 400
+    message = clean_text(payload.get("message"))
+    provider = str(payload.get("provider") or DEFAULT_PROVIDER).strip().lower()
+    history = normalize_history(payload.get("history", []))
+    if not message:
+        return jsonify({"success": False, "error": "message e obrigatorio."}), 400
+    if provider not in {"gemini", "openai", "llama", "groq", "local"}:
+        return jsonify({"success": False, "error": "Provider invalido."}), 400
+
+    try:
+        if provider == "groq":
+            answer = ask_groq(message, history, payload)
+            provider_used = "groq"
+        else:
+            answer, provider_used, _music_payload = generate_response(
+                provider,
+                message,
+                history,
+                payload,
+                client_context=normalize_client_context(payload.get("client_context")),
+            )
+        return jsonify(
+            {
+                "success": True,
+                "provider": provider_used,
+                "answer": answer,
+                "actions": infer_light_actions(message, answer),
+            }
+        )
+    except Exception as error:
+        return jsonify({"success": False, "error": str(error)}), 500
+
+
+@app.get("/api/smart-home/lights/discover")
+def api_smart_home_lights_discover() -> ResponseReturnValue:
+    if not home_assistant_enabled():
+        return jsonify(build_home_assistant_not_configured_response()), 503
+    try:
+        response = requests.get(
+            f"{HOME_ASSISTANT_URL}/api/states",
+            headers=get_home_assistant_headers(),
+            timeout=20,
+            verify=HOME_ASSISTANT_VERIFY_SSL,
+        )
+        if not response.ok:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "configured": True,
+                        "error": f"Erro Home Assistant: {response.status_code} {response.text}",
+                    }
+                ),
+                502,
+            )
+        states = response.json()
+        if not isinstance(states, list):
+            return jsonify({"success": False, "configured": True, "error": "Resposta invalida do Home Assistant."}), 502
+        lights = [
+            summarize_home_assistant_light(item)
+            for item in states
+            if isinstance(item, dict)
+            and str(item.get("entity_id") or "").strip().lower().startswith("light.")
+        ]
+        lights.sort(key=lambda item: item["name"].lower())
+        return jsonify({"success": True, "configured": True, "lights": lights})
+    except Exception as error:
+        print(f"Erro no /api/smart-home/lights/discover: {error}")
+        return jsonify({"success": False, "configured": True, "error": str(error)}), 502
+
+
+@app.post("/api/smart-home/lights/status")
+def api_smart_home_lights_status() -> ResponseReturnValue:
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "error": "Payload invalido."}), 400
+    if not home_assistant_enabled():
+        return jsonify(build_home_assistant_not_configured_response()), 503
+    entity_id = str(payload.get("entity_id") or "").strip()
+    try:
+        state = fetch_home_assistant_state(entity_id)
+        return jsonify(
+            {
+                "success": True,
+                "configured": True,
+                "light": summarize_home_assistant_light(state),
+            }
+        )
+    except ValueError as error:
+        return jsonify({"success": False, "configured": True, "error": str(error)}), 400
+    except Exception as error:
+        print(f"Erro no /api/smart-home/lights/status: {error}")
+        return jsonify({"success": False, "configured": True, "error": str(error)}), 502
+
+
+@app.post("/api/smart-home/lights/control")
+def api_smart_home_lights_control() -> ResponseReturnValue:
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "error": "Payload invalido."}), 400
+    if not home_assistant_enabled():
+        return jsonify(build_home_assistant_not_configured_response()), 503
+
+    device = clean_text(payload.get("device")) or "lampada"
+    room = clean_text(payload.get("room"))
+    entity_id = str(payload.get("entity_id") or "").strip()
+    action = str(payload.get("action") or "").strip() or "status"
+    color_hex = clean_text(payload.get("color_hex"))
+    brightness_pct = parse_optional_int(payload.get("brightness_pct"), 0, 100)
+    color_temperature_kelvin = parse_optional_int(
+        payload.get("color_temperature_kelvin"),
+        2700,
+        6500,
+    )
+    rgb_color = parse_rgb_color(payload.get("rgb_color"), color_hex)
+    effect = clean_text(payload.get("effect"))
+    mode = clean_text(payload.get("mode"))
+
+    try:
+        result = control_home_assistant_device(
+            device=device,
+            action=action,
+            room=room,
+            explicit_entity_id=entity_id,
+            brightness_pct=brightness_pct,
+            color_hex=color_hex,
+            rgb_color=rgb_color,
+            color_temperature_kelvin=color_temperature_kelvin,
+            effect=effect,
+            mode=mode,
+        )
+        return jsonify({"success": True, **result})
+    except ValueError as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    except Exception as error:
+        print(f"Erro no /api/smart-home/lights/control: {error}")
+        return jsonify({"success": False, "error": str(error)}), 502
+
+
+@app.post("/api/home/light")
+def api_home_light() -> ResponseReturnValue:
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "error": "Payload invalido."}), 400
+
+    power = payload.get("power")
+    action = "turn_on" if power is not False else "turn_off"
+    brightness = parse_optional_int(
+        payload.get("brightness") or payload.get("brightness_pct"),
+        0,
+        100,
+    )
+    rgb = parse_rgb_color(payload.get("rgb") or payload.get("rgb_color"))
+    entity_id = str(
+        payload.get("entity_id") or HOME_ASSISTANT_LIGHT_ENTITY or "light.smart_lampada_wifi"
+    ).strip()
+
+    try:
+        result = control_home_assistant_device(
+            device="Smart Lampada Wi-Fi",
+            action=action,
+            explicit_entity_id=entity_id,
+            brightness_pct=brightness,
+            rgb_color=rgb,
+            mode="color" if rgb is not None else "white",
+        )
+        return jsonify({"success": True, **result})
+    except Exception as error:
+        return jsonify({"success": False, "error": str(error)}), 502
+
+
 @app.get("/api/brain/status")
 def brain_status() -> ResponseReturnValue:
     entries = load_knowledge_entries()
+    memory_entries = load_memory_entries()
     connector_summary = connector_training_summary()
     return jsonify(
         {
             "success": True,
             "knowledge_file": str(AURA_KNOWLEDGE_FILE),
+            "memory_file": str(AURA_MEMORY_FILE),
             "connector_file": str(AURA_API_CONNECTORS_FILE),
             "knowledge_count": len(entries),
+            "memory_count": len(memory_entries),
             "connector_count": connector_summary["connector_count"],
             "enabled_connector_count": connector_summary["enabled_count"],
         }
@@ -4225,6 +7206,47 @@ def create_knowledge_entry() -> ResponseReturnValue:
     return jsonify({"success": True, "entry": entry}), 201
 
 
+@app.get("/api/brain/memory")
+def list_memory_entries() -> ResponseReturnValue:
+    return jsonify({"success": True, "entries": load_memory_entries()})
+
+
+@app.post("/api/brain/memory")
+def create_memory_entry() -> ResponseReturnValue:
+    payload = request.get_json(silent=True) or {}
+    content = clean_text(payload.get("content"))
+    title = clean_text(payload.get("title"))
+    kind = normalize_memory_kind(payload.get("kind"))
+    tags = split_csv_values(payload.get("tags", "")) if isinstance(payload.get("tags"), str) else [
+        clean_text(tag) for tag in (payload.get("tags") or []) if clean_text(tag)
+    ]
+
+    if not content:
+        return jsonify({"success": False, "error": "content e obrigatorio."}), 400
+
+    entry = build_memory_entry(
+        content=content,
+        kind=kind,
+        title=title,
+        tags=tags,
+        source=clean_text(payload.get("source")) or "manual_api",
+    )
+    saved = upsert_memory_entry(entry)
+    return jsonify({"success": True, "entry": saved}), 201
+
+
+@app.delete("/api/brain/memory/<memory_id>")
+def delete_memory_entry(memory_id: str) -> ResponseReturnValue:
+    normalized_id = clean_text(memory_id)
+    entries = load_memory_entries()
+    next_entries = [entry for entry in entries if clean_text(entry.get("id")) != normalized_id]
+    if len(next_entries) == len(entries):
+        return jsonify({"success": False, "error": "Memoria nao encontrada."}), 404
+
+    save_memory_entries(next_entries)
+    return jsonify({"success": True, "deleted_id": normalized_id})
+
+
 @app.get("/api/brain/connectors")
 def list_connectors() -> ResponseReturnValue:
     return jsonify({"success": True, "connectors": load_api_connectors()})
@@ -4249,6 +7271,7 @@ def create_connector() -> ResponseReturnValue:
         "name": name,
         "description": clean_text(payload.get("description")),
         "enabled": bool(payload.get("enabled", False)),
+        "intent": clean_text(payload.get("intent")) or "reference",
         "method": str(payload.get("method", "GET")).strip().upper(),
         "url": url,
         "headers": payload.get("headers", {}) if isinstance(payload.get("headers"), dict) else {},
@@ -4289,7 +7312,7 @@ def invoke_connector_route() -> ResponseReturnValue:
 def music_status() -> ResponseReturnValue:
     login_url = ""
     if spotify_oauth_configured():
-        login_url = request.host_url.rstrip("/") + "/api/music/spotify/login"
+        login_url = build_absolute_backend_url("/api/music/spotify/login")
 
     return jsonify(
         {
@@ -4364,6 +7387,41 @@ def next_music_track() -> ResponseReturnValue:
             ),
         }
     )
+
+
+@app.get("/api/music/audio/<video_id>")
+def music_audio_stream(video_id: str) -> ResponseReturnValue:
+    normalized_id = clean_text(video_id)
+    if not is_valid_youtube_video_id(normalized_id):
+        return jsonify({"success": False, "error": "video_id invalido."}), 400
+
+    try:
+        force_refresh = clean_text(request.args.get("refresh")).lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        stream_url = resolve_youtube_audio_stream_url(
+            normalized_id,
+            force_refresh=force_refresh,
+        )
+        response = redirect(stream_url, code=302)
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        return response
+    except Exception as error:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": clean_text(error) or "Nao foi possivel resolver o audio agora.",
+                    "video_id": normalized_id,
+                    "youtube_url": f"https://www.youtube.com/watch?v={normalized_id}",
+                }
+            ),
+            502,
+        )
 
 
 @app.get("/api/music/spotify/login")
@@ -4500,9 +7558,9 @@ def chat():
         if not message:
             return jsonify({"success": False, "error": "Mensagem e obrigatoria"}), 400
 
-        if provider not in {"gemini", "openai", "llama"}:
+        if provider not in {"gemini", "openai", "llama", "groq"}:
             return (
-                jsonify({"success": False, "error": "Provider invalido. Use gemini, llama ou openai."}),
+                jsonify({"success": False, "error": "Provider invalido. Use gemini, groq, llama ou openai."}),
                 400,
             )
 
@@ -4633,6 +7691,8 @@ def tts():
         if not text:
             return jsonify({"success": False, "error": "Texto e obrigatorio"}), 400
 
+        text = build_spoken_news_text(text, locale_code=locale_code)
+
         if provider not in {"gemini", "openai"}:
             return (
                 jsonify({"success": False, "error": "Provider invalido. Use gemini ou openai."}),
@@ -4715,6 +7775,7 @@ if __name__ == "__main__":
     else:
         print("waitress nao encontrado. Instale waitress para remover o warning do servidor Flask.")
         app.run(host="0.0.0.0", port=PORT, debug=False)
+
 
 
 

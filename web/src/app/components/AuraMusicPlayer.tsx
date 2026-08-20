@@ -1,12 +1,21 @@
-import { ExternalLink, Music4, Pause, Play, X } from "lucide-react";
+import { ExternalLink, Music4, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useDarkMode } from "../context/DarkModeContext";
 import { useLanguage } from "../context/LanguageContext";
-import { requestNextAuraMusicTrack, type AuraMusicPayload } from "../services/auramindApi";
-import { AURA_MUSIC_PLAY_EVENT, AURA_MUSIC_STOP_EVENT } from "../services/auraMusic";
+import { requestNextAuraMusicTrack } from "../services/auramindApi";
+import {
+  AURA_MUSIC_CONTROL_EVENT,
+  AURA_MUSIC_PLAY_EVENT,
+  AURA_MUSIC_STOP_EVENT,
+  dispatchAuraMusicControl,
+  publishAuraMusicState,
+  type AuraMusicControlAction,
+  type AuraMusicPayload,
+} from "../services/auraMusic";
 
 const YOUTUBE_IFRAME_API_SRC = "https://www.youtube.com/iframe_api";
-const MAX_AUTO_RECOVERY_ATTEMPTS = 6;
+const YOUTUBE_IFRAME_API_TIMEOUT_MS = 10_000;
+const MAX_AUTO_RECOVERY_ATTEMPTS = 2;
 
 let youtubeIframePromise: Promise<any> | null = null;
 
@@ -15,7 +24,7 @@ const loadYouTubeIframeApi = () => {
     return Promise.reject(new Error("Janela indisponível."));
   }
 
-  if (window.YT?.Player) {
+  if (typeof window.YT?.Player === "function") {
     return Promise.resolve(window.YT);
   }
 
@@ -23,29 +32,61 @@ const loadYouTubeIframeApi = () => {
     youtubeIframePromise = new Promise((resolve, reject) => {
       const existingScript = document.querySelector<HTMLScriptElement>(`script[src="${YOUTUBE_IFRAME_API_SRC}"]`);
       const previousReady = window.onYouTubeIframeAPIReady;
+      let settled = false;
+      let pollTimer = 0;
+      let timeoutTimer = 0;
 
-      window.onYouTubeIframeAPIReady = () => {
-        previousReady?.();
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        window.clearInterval(pollTimer);
+        window.clearTimeout(timeoutTimer);
+        if (error) {
+          reject(error);
+          return;
+        }
         resolve(window.YT);
       };
 
+      const resolveWhenReady = () => {
+        if (typeof window.YT?.Player === "function") {
+          finish();
+        }
+      };
+
+      window.onYouTubeIframeAPIReady = () => {
+        previousReady?.();
+        resolveWhenReady();
+      };
+
       if (existingScript) {
-        existingScript.addEventListener("error", () => reject(new Error("Falha ao carregar YouTube IFrame API.")), {
+        existingScript.addEventListener("error", () => finish(new Error("Falha ao carregar YouTube IFrame API.")), {
           once: true,
         });
-        return;
+      } else {
+        const script = document.createElement("script");
+        script.src = YOUTUBE_IFRAME_API_SRC;
+        script.async = true;
+        script.onerror = () => finish(new Error("Falha ao carregar YouTube IFrame API."));
+        document.body.appendChild(script);
       }
 
-      const script = document.createElement("script");
-      script.src = YOUTUBE_IFRAME_API_SRC;
-      script.async = true;
-      script.onerror = () => reject(new Error("Falha ao carregar YouTube IFrame API."));
-      document.body.appendChild(script);
+      pollTimer = window.setInterval(resolveWhenReady, 100);
+      timeoutTimer = window.setTimeout(
+        () => finish(new Error("Tempo limite ao carregar YouTube IFrame API.")),
+        YOUTUBE_IFRAME_API_TIMEOUT_MS,
+      );
+      resolveWhenReady();
+    }).catch((error) => {
+      youtubeIframePromise = null;
+      throw error;
     });
   }
 
   return youtubeIframePromise;
 };
+
+type AuraPlaybackMode = "audio" | "youtube" | null;
 
 export function AuraMusicPlayer() {
   const { isDarkMode } = useDarkMode();
@@ -54,7 +95,12 @@ export function AuraMusicPlayer() {
   const localeRef = useRef(locale);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackModeRef = useRef<AuraPlaybackMode>(null);
+  const audioFallbackVideoIdRef = useRef("");
   const currentTrackRef = useRef<AuraMusicPayload | null>(null);
+  // Short in-session stack used by voice/button "previous track" commands.
+  const previousTracksRef = useRef<AuraMusicPayload[]>([]);
   const playedVideoIdsRef = useRef<string[]>([]);
   const loadingNextTrackRef = useRef(false);
   const stopRequestedRef = useRef(false);
@@ -62,10 +108,26 @@ export function AuraMusicPlayer() {
   const [track, setTrack] = useState<AuraMusicPayload | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [historyDepth, setHistoryDepth] = useState(0);
 
   useEffect(() => {
     localeRef.current = locale;
   }, [locale]);
+
+  useEffect(() => {
+    publishAuraMusicState({
+      active: Boolean(track),
+      isPlaying,
+      hasPrevious: historyDepth > 0,
+      track,
+    });
+  }, [historyDepth, isPlaying, track]);
+
+  const updatePreviousTrackHistory = (history: AuraMusicPayload[]) => {
+    const nextHistory = history.slice(-20);
+    previousTracksRef.current = nextHistory;
+    setHistoryDepth(nextHistory.length);
+  };
 
   const rememberPlayedVideo = (videoId: string) => {
     const normalized = String(videoId || "").trim();
@@ -80,6 +142,14 @@ export function AuraMusicPlayer() {
     stopRequestedRef.current = true;
     loadingNextTrackRef.current = false;
     recoveryAttemptRef.current = 0;
+    playbackModeRef.current = null;
+    try {
+      audioRef.current?.pause();
+      if (clearTrack && audioRef.current) {
+        audioRef.current.removeAttribute("src");
+        audioRef.current.load();
+      }
+    } catch {}
     try {
       playerRef.current?.stopVideo?.();
     } catch {}
@@ -87,15 +157,24 @@ export function AuraMusicPlayer() {
     if (clearTrack) {
       setTrack(null);
       currentTrackRef.current = null;
+      updatePreviousTrackHistory([]);
       playedVideoIdsRef.current = [];
+      audioFallbackVideoIdRef.current = "";
       setLoadError("");
     }
   };
 
   const togglePlayback = async () => {
-    if (!playerRef.current) return;
-
     try {
+      if (playbackModeRef.current === "audio" && audioRef.current) {
+        if (isPlaying) {
+          audioRef.current.pause();
+        } else {
+          await audioRef.current.play();
+        }
+        return;
+      }
+      if (!playerRef.current) return;
       if (isPlaying) {
         playerRef.current.pauseVideo?.();
         setIsPlaying(false);
@@ -119,7 +198,11 @@ export function AuraMusicPlayer() {
     const translate = (pt: string, en: string, es: string) =>
       localeRef.current === "en-US" ? en : localeRef.current === "es-ES" ? es : pt;
 
-    let mountTrack = async (_nextTrack: AuraMusicPayload) => {};
+    let mountTrack = async (_nextTrack: AuraMusicPayload, _options?: { rememberPrevious?: boolean }) => {};
+    let mountYouTubeTrack = async (_nextTrack: AuraMusicPayload) => {};
+    const audio = new Audio();
+    audio.preload = "metadata";
+    audioRef.current = audio;
 
     const playNextSimilarTrack = async (reason: "ended" | "error" = "ended") => {
       if (disposed || stopRequestedRef.current || loadingNextTrackRef.current) {
@@ -184,7 +267,7 @@ export function AuraMusicPlayer() {
           return;
         }
 
-        await mountTrack(nextTrack);
+        await mountTrack(nextTrack, { rememberPrevious: true });
       } catch (error) {
         console.error(error);
         if (disposed || stopRequestedRef.current) return;
@@ -200,20 +283,43 @@ export function AuraMusicPlayer() {
       }
     };
 
-    mountTrack = async (nextTrack: AuraMusicPayload) => {
-      if (!nextTrack.videoId || nextTrack.action === "stop") return;
-      stopRequestedRef.current = false;
-      currentTrackRef.current = nextTrack;
-      rememberPlayedVideo(nextTrack.videoId);
-      setTrack(nextTrack);
-      setLoadError("");
+    const playPreviousTrack = async () => {
+      if (disposed || loadingNextTrackRef.current) return;
 
+      const previousTrack = previousTracksRef.current[previousTracksRef.current.length - 1];
+      if (!previousTrack) {
+        setLoadError(
+          translate(
+            "Ainda nao tenho uma faixa anterior nesta sessao.",
+            "I do not have a previous track in this session yet.",
+            "Todavia no tengo una pista anterior en esta sesion."
+          )
+        );
+        return;
+      }
+
+      updatePreviousTrackHistory(previousTracksRef.current.slice(0, -1));
+      await mountTrack(previousTrack);
+    };
+
+    mountYouTubeTrack = async (nextTrack: AuraMusicPayload) => {
+      if (!nextTrack.videoId || nextTrack.action === "stop") return;
       try {
         const YT = await loadYouTubeIframeApi();
         if (disposed || !playerHostRef.current) return;
+        if (typeof YT?.Player !== "function") {
+          throw new Error("YouTube IFrame API nao disponibilizou um construtor de player.");
+        }
+        playbackModeRef.current = "youtube";
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
 
         if (!playerRef.current) {
-          playerRef.current = new YT.Player(playerHostRef.current, {
+          const mountNode = document.createElement("div");
+          playerHostRef.current.replaceChildren(mountNode);
+          const PlayerConstructor = YT.Player;
+          playerRef.current = new PlayerConstructor(mountNode, {
             height: "1",
             width: "1",
             videoId: nextTrack.videoId,
@@ -229,6 +335,8 @@ export function AuraMusicPlayer() {
               onReady: (event: any) => {
                 if (nextTrack.autoplay !== false) {
                   event.target.playVideo();
+                } else {
+                  setIsPlaying(false);
                 }
               },
               onStateChange: (event: any) => {
@@ -283,11 +391,114 @@ export function AuraMusicPlayer() {
         setLoadError(
           translate(
             "Não consegui carregar o player do YouTube agora.",
-            "I could not load the YouTube player right now.",
-            "No pude cargar el reproductor de YouTube ahora."
+            "I could not load the YouTube fallback right now.",
+            "No pude cargar el fallback de YouTube ahora."
           )
         );
+        setIsPlaying(false);
       }
+    };
+
+    const fallbackToYouTube = async (nextTrack: AuraMusicPayload) => {
+      if (
+        disposed ||
+        !nextTrack.videoId ||
+        audioFallbackVideoIdRef.current === nextTrack.videoId
+      ) {
+        return;
+      }
+      audioFallbackVideoIdRef.current = nextTrack.videoId;
+      setLoadError(
+        translate(
+          "O audio direto falhou. Tentando pelo YouTube...",
+          "Direct audio failed. Trying YouTube...",
+          "El audio directo fallo. Intentando con YouTube..."
+        )
+      );
+      await mountYouTubeTrack(nextTrack);
+    };
+
+    const playNativeAudio = async (nextTrack: AuraMusicPayload) => {
+      if (!nextTrack.audioUrl || disposed) return;
+      playbackModeRef.current = "audio";
+      try {
+        playerRef.current?.stopVideo?.();
+      } catch {}
+
+      audio.pause();
+      audio.src = nextTrack.audioUrl;
+      audio.load();
+      if (nextTrack.autoplay === false) {
+        setIsPlaying(false);
+        return;
+      }
+
+      try {
+        await audio.play();
+      } catch (error) {
+        if (disposed || playbackModeRef.current !== "audio") return;
+        const errorName = error instanceof DOMException ? error.name : "";
+        if (errorName === "NotAllowedError") {
+          setLoadError(
+            translate(
+              "Clique em tocar para iniciar o audio.",
+              "Click play to start the audio.",
+              "Pulsa reproducir para iniciar el audio."
+            )
+          );
+          setIsPlaying(false);
+          return;
+        }
+        console.error(error);
+        await fallbackToYouTube(nextTrack);
+      }
+    };
+
+    const handleAudioPlaying = () => {
+      if (disposed || playbackModeRef.current !== "audio") return;
+      recoveryAttemptRef.current = 0;
+      setIsPlaying(true);
+      setLoadError("");
+    };
+    const handleAudioPause = () => {
+      if (disposed || playbackModeRef.current !== "audio") return;
+      setIsPlaying(false);
+    };
+    const handleAudioEnded = () => {
+      if (disposed || playbackModeRef.current !== "audio") return;
+      setIsPlaying(false);
+      void playNextSimilarTrack("ended");
+    };
+    const handleAudioError = () => {
+      if (disposed || playbackModeRef.current !== "audio") return;
+      const activeTrack = currentTrackRef.current;
+      if (activeTrack) {
+        void fallbackToYouTube(activeTrack);
+      }
+    };
+    audio.addEventListener("playing", handleAudioPlaying);
+    audio.addEventListener("pause", handleAudioPause);
+    audio.addEventListener("ended", handleAudioEnded);
+    audio.addEventListener("error", handleAudioError);
+
+    mountTrack = async (nextTrack: AuraMusicPayload, options: { rememberPrevious?: boolean } = {}) => {
+      if (nextTrack.action === "stop" || (!nextTrack.audioUrl && !nextTrack.videoId)) return;
+      const activeTrack = currentTrackRef.current;
+      if (options.rememberPrevious && activeTrack?.videoId && activeTrack.videoId !== nextTrack.videoId) {
+        updatePreviousTrackHistory([...previousTracksRef.current, activeTrack]);
+      }
+      stopRequestedRef.current = false;
+      currentTrackRef.current = nextTrack;
+      audioFallbackVideoIdRef.current = "";
+      rememberPlayedVideo(nextTrack.videoId);
+      setTrack(nextTrack);
+      setLoadError("");
+
+      if (nextTrack.audioUrl) {
+        await playNativeAudio(nextTrack);
+        return;
+      }
+      await mountYouTubeTrack(nextTrack);
     };
 
     const handlePlay = (event: Event) => {
@@ -297,62 +508,76 @@ export function AuraMusicPlayer() {
         stopTrack(true);
         return;
       }
-      if (!detail.videoId) return;
+      if (!detail.videoId && !detail.audioUrl) return;
+      updatePreviousTrackHistory([]);
       playedVideoIdsRef.current = [];
       recoveryAttemptRef.current = 0;
       void mountTrack(detail);
     };
 
     const handleStop = () => stopTrack(true);
+    const handleControl = (event: Event) => {
+      const action = (event as CustomEvent<{ action?: AuraMusicControlAction }>).detail?.action;
+      if (action === "next") {
+        void playNextSimilarTrack("ended");
+        return;
+      }
+      if (action === "previous") {
+        void playPreviousTrack();
+      }
+    };
 
     window.addEventListener(AURA_MUSIC_PLAY_EVENT, handlePlay as EventListener);
     window.addEventListener(AURA_MUSIC_STOP_EVENT, handleStop);
+    window.addEventListener(AURA_MUSIC_CONTROL_EVENT, handleControl as EventListener);
 
     return () => {
       disposed = true;
       stopRequestedRef.current = true;
       window.removeEventListener(AURA_MUSIC_PLAY_EVENT, handlePlay as EventListener);
       window.removeEventListener(AURA_MUSIC_STOP_EVENT, handleStop);
+      window.removeEventListener(AURA_MUSIC_CONTROL_EVENT, handleControl as EventListener);
+      audio.removeEventListener("playing", handleAudioPlaying);
+      audio.removeEventListener("pause", handleAudioPause);
+      audio.removeEventListener("ended", handleAudioEnded);
+      audio.removeEventListener("error", handleAudioError);
+      playbackModeRef.current = null;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      audioRef.current = null;
       try {
         playerRef.current?.destroy?.();
       } catch {}
       playerRef.current = null;
+      playerHostRef.current?.replaceChildren();
     };
   }, []);
-
-  if (!track) {
-    return <div ref={playerHostRef} className="sr-only" aria-hidden="true" />;
-  }
 
   return (
     <>
       <div ref={playerHostRef} className="sr-only" aria-hidden="true" />
 
-      {/* Container principal reposicionado e com espaçamento ajustado */}
-      <aside className="fixed bottom-6 left-6 z-50 w-[min(380px,calc(100vw-2rem))] group">
+      {track ? (
+        <aside className="fixed bottom-6 left-6 z-50 w-[min(380px,calc(100vw-2rem))] group">
         
-        {/* Wrapper do Efeito de Luz */}
         <div className={`relative overflow-hidden rounded-[1.5rem] transition-shadow duration-500 ${
           isDarkMode ? "shadow-[0_0_40px_-10px_rgba(6,182,212,0.3)] hover:shadow-[0_0_50px_-5px_rgba(168,85,247,0.4)]" : "shadow-xl"
         }`}>
           
-          {/* Luz animada (Aura) girando no fundo */}
           <div className={`absolute inset-[-100%] animate-[spin_4s_linear_infinite] ${
             isDarkMode 
               ? "bg-[conic-gradient(from_0deg,transparent_0_160deg,#06b6d4_220deg,#a855f7_280deg,#3b82f6_360deg)]" 
               : "bg-[conic-gradient(from_0deg,transparent_0_180deg,#60a5fa_240deg,#38bdf8_300deg,#2563eb_360deg)]"
           }`} />
 
-          {/* Card interno em Glassmorphism (A máscara) */}
           <div className={`relative m-[1px] flex flex-col rounded-[calc(1.5rem-1px)] backdrop-blur-2xl transition-colors duration-300 ${
             isDarkMode 
               ? "bg-slate-950/90 text-white" 
               : "bg-white/90 text-slate-900"
           }`}>
             
-            {/* Seção Superior: Info e Fechar */}
             <div className="flex items-start gap-4 px-5 pb-3 pt-5">
-              {/* Thumbnail com design mais integrado */}
               <div className="relative shrink-0">
                 {track.thumbnailUrl ? (
                   <img
@@ -367,7 +592,6 @@ export function AuraMusicPlayer() {
                     <Music4 className="h-7 w-7" />
                   </div>
                 )}
-                {/* Indicador de status visual (bolinha brilhante) */}
                 {isPlaying && (
                   <span className="absolute -bottom-1 -right-1 flex h-3 w-3">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-75"></span>
@@ -400,8 +624,20 @@ export function AuraMusicPlayer() {
               </button>
             </div>
 
-            {/* Seção Inferior: Controles e Link (Sem borda agressiva, mais limpo) */}
             <div className={`flex items-center gap-4 px-5 py-4 ${isDarkMode ? "bg-white/[0.02]" : "bg-black/[0.02]"}`}>
+              <button
+                type="button"
+                onClick={() => dispatchAuraMusicControl("previous")}
+                disabled={historyDepth <= 0}
+                className={`shrink-0 rounded-full p-2.5 transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isDarkMode ? "text-slate-300 hover:bg-white/10 hover:text-white" : "text-slate-600 hover:bg-slate-200"
+                }`}
+                aria-label={t("Voltar para faixa anterior", "Previous track", "Pista anterior")}
+                title={t("Faixa anterior", "Previous track", "Pista anterior")}
+              >
+                <SkipBack className="h-4 w-4 fill-current" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => void togglePlayback()}
@@ -417,6 +653,18 @@ export function AuraMusicPlayer() {
                 ) : (
                   <Play className="ml-1 h-5 w-5 fill-current" />
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => dispatchAuraMusicControl("next")}
+                className={`shrink-0 rounded-full p-2.5 transition-all duration-200 ${
+                  isDarkMode ? "text-slate-300 hover:bg-white/10 hover:text-white" : "text-slate-600 hover:bg-slate-200"
+                }`}
+                aria-label={t("Pular para proxima faixa", "Next track", "Siguiente pista")}
+                title={t("Proxima faixa", "Next track", "Siguiente pista")}
+              >
+                <SkipForward className="h-4 w-4 fill-current" />
               </button>
 
               <div className="min-w-0 flex-1">
@@ -444,7 +692,8 @@ export function AuraMusicPlayer() {
             </div>
           </div>
         </div>
-      </aside>
+        </aside>
+      ) : null}
     </>
   );
 }

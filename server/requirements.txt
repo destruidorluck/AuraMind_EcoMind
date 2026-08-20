@@ -1,6 +1,7 @@
 flask
 flask-cors
 google-genai
+groq
 llama-api-client
 openai
 openai-whisper
@@ -10,3 +11,4 @@ edge-tts
 SpeechRecognition
 waitress
 gunicorn
+yt-dlp

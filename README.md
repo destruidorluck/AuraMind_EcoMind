@@ -26,6 +26,8 @@
 
 > AuraMind combina voz, texto, automacao e feedback contextual para reduzir friccao cognitiva e deixar a rotina mais fluida.
 
+O backend tambem usa fontes gratuitas/sem chave para respostas do dia a dia: Wikipedia/Wikimedia, GDELT/Google News RSS, Open-Meteo, BrasilAPI, Nager.Date, Frankfurter, TVMaze, Jikan, Steam Store e DailyMed. Esses dados entram antes do LLM quando a intencao e clara, como noticias, clima, series, animes, jogos, calculos e orientacoes seguras sobre medicamentos.
+
 ## Visao Geral
 
 <table>
@@ -138,20 +140,6 @@ pnpm build          # build do frontend web
 npm run server:py   # backend Python
 npm run server:ts   # backend Node/TypeScript
 ```
-
-## `install_output.txt`
-
-`server/install_output.txt` e apenas um snapshot de uma execucao de:
-
-```bash
-pip install -r requirements.txt
-```
-
-Ele ajuda no diagnostico de ambiente, mas:
-
-- nao e lido em runtime
-- nao e obrigatorio para subir o projeto
-- pode ser removido e recriado sem impacto funcional
 
 ## Troubleshooting
 

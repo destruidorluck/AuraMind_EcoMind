@@ -5,6 +5,7 @@
       "name": "Wikipedia Summary PT",
       "description": "Busca resumos enciclopedicos em portugues.",
       "enabled": true,
+      "intent": "reference",
       "method": "GET",
       "url": "https://pt.wikipedia.org/api/rest_v1/page/summary/{query}",
       "headers": {
@@ -19,6 +20,7 @@
       "name": "Wikipedia Summary EN",
       "description": "Fetches encyclopedia summaries in English.",
       "enabled": true,
+      "intent": "reference",
       "method": "GET",
       "url": "https://en.wikipedia.org/api/rest_v1/page/summary/{query}",
       "headers": {
@@ -33,6 +35,7 @@
       "name": "Wikipedia Summary ES",
       "description": "Busca resumenes enciclopedicos en espanol.",
       "enabled": true,
+      "intent": "reference",
       "method": "GET",
       "url": "https://es.wikipedia.org/api/rest_v1/page/summary/{query}",
       "headers": {
@@ -40,6 +43,287 @@
       },
       "query_template": "{query}",
       "extract_path": "extract",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "wikipedia_search_pt",
+      "name": "Wikipedia Search PT",
+      "description": "Busca paginas da Wikipedia em portugues antes do resumo.",
+      "enabled": true,
+      "intent": "reference",
+      "method": "GET",
+      "url": "https://pt.wikipedia.org/w/rest.php/v1/search/page",
+      "headers": {
+        "Accept": "application/json",
+        "User-Agent": "AuraMind/1.0"
+      },
+      "params": {
+        "q": "{query}",
+        "limit": "5"
+      },
+      "query_template": "{query}",
+      "extract_path": "pages",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "wikidata_entity_search",
+      "name": "Wikidata Entity Search",
+      "description": "Busca entidades estruturadas no Wikidata.",
+      "enabled": true,
+      "intent": "structured_fact",
+      "method": "GET",
+      "url": "https://www.wikidata.org/w/api.php",
+      "headers": {
+        "Accept": "application/json",
+        "User-Agent": "AuraMind/1.0"
+      },
+      "params": {
+        "action": "wbsearchentities",
+        "search": "{query}",
+        "language": "pt",
+        "format": "json",
+        "limit": "5"
+      },
+      "query_template": "{query}",
+      "extract_path": "search",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "brasilapi_cep_v2",
+      "name": "BrasilAPI CEP",
+      "description": "Consulta endereco brasileiro por CEP.",
+      "enabled": true,
+      "intent": "location",
+      "method": "GET",
+      "url": "https://brasilapi.com.br/api/cep/v2/{query}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "brasilapi_ddd",
+      "name": "BrasilAPI DDD",
+      "description": "Consulta cidades brasileiras por DDD.",
+      "enabled": true,
+      "intent": "location",
+      "method": "GET",
+      "url": "https://brasilapi.com.br/api/ddd/v1/{query}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "brasilapi_holidays",
+      "name": "BrasilAPI Feriados",
+      "description": "Consulta feriados nacionais do Brasil por ano.",
+      "enabled": true,
+      "intent": "holiday",
+      "method": "GET",
+      "url": "https://brasilapi.com.br/api/feriados/v1/{query}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "nager_holidays",
+      "name": "Nager.Date Holidays",
+      "description": "Consulta feriados globais por ano e pais.",
+      "enabled": true,
+      "intent": "holiday",
+      "method": "GET",
+      "url": "https://date.nager.at/api/v3/PublicHolidays/{year}/{country}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "open_meteo_air_quality",
+      "name": "Open-Meteo Air Quality",
+      "description": "Consulta qualidade do ar por latitude e longitude.",
+      "enabled": true,
+      "intent": "air_quality",
+      "method": "GET",
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "latitude": "{latitude}",
+        "longitude": "{longitude}",
+        "current": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,us_aqi",
+        "timezone": "auto"
+      },
+      "query_template": "{query}",
+      "extract_path": "current",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "frankfurter_currency",
+      "name": "Frankfurter Currency",
+      "description": "Consulta cambio basico sem chave.",
+      "enabled": true,
+      "intent": "currency",
+      "method": "GET",
+      "url": "https://api.frankfurter.app/latest",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "from": "{from}",
+        "to": "{to}"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "tvmaze_show_search",
+      "name": "TVMaze Show Search",
+      "description": "Busca series, episodios e informacoes de programas de TV sem chave.",
+      "enabled": true,
+      "intent": "entertainment",
+      "method": "GET",
+      "url": "https://api.tvmaze.com/search/shows",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "q": "{query}"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "jikan_anime_search",
+      "name": "Jikan Anime Search",
+      "description": "Busca animes e mangas na base publica do MyAnimeList via Jikan.",
+      "enabled": true,
+      "intent": "entertainment",
+      "method": "GET",
+      "url": "https://api.jikan.moe/v4/anime",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "q": "{query}",
+        "limit": "1"
+      },
+      "query_template": "{query}",
+      "extract_path": "data",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "jikan_character_search",
+      "name": "Jikan Character Search",
+      "description": "Busca personagens de anime e manga na base publica do MyAnimeList via Jikan.",
+      "enabled": true,
+      "intent": "entertainment",
+      "method": "GET",
+      "url": "https://api.jikan.moe/v4/characters",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "q": "{query}",
+        "limit": "1"
+      },
+      "query_template": "{query}",
+      "extract_path": "data",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "steam_store_search",
+      "name": "Steam Store Search",
+      "description": "Busca jogos, precos e lancamentos publicos da Steam sem chave.",
+      "enabled": true,
+      "intent": "games",
+      "method": "GET",
+      "url": "https://store.steampowered.com/api/storesearch/",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "term": "{query}",
+        "cc": "BR",
+        "l": "portuguese"
+      },
+      "query_template": "{query}",
+      "extract_path": "items",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "dailymed_drug_names",
+      "name": "DailyMed Drug Names",
+      "description": "Busca nomes de medicamentos e bulas publicas do DailyMed para apoio seguro.",
+      "enabled": true,
+      "intent": "medicine",
+      "method": "GET",
+      "url": "https://dailymed.nlm.nih.gov/dailymed/services/v2/drugnames.json",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "drug_name": "{query}"
+      },
+      "query_template": "{query}",
+      "extract_path": "data",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "google_news_rss_search",
+      "name": "Google News RSS Search",
+      "description": "Fallback publico de noticias em RSS quando GDELT estiver limitado.",
+      "enabled": true,
+      "intent": "news",
+      "method": "GET",
+      "url": "https://news.google.com/rss/search",
+      "headers": {
+        "Accept": "application/rss+xml",
+        "User-Agent": "AuraMind/1.0"
+      },
+      "params": {
+        "q": "{query}",
+        "hl": "pt-BR",
+        "gl": "BR",
+        "ceid": "BR:pt-419"
+      },
+      "query_template": "{query}",
+      "extract_path": "",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "gdelt_news_search",
+      "name": "GDELT News Search",
+      "description": "Busca noticias recentes sem chave de API usando GDELT.",
+      "enabled": true,
+      "intent": "news",
+      "method": "GET",
+      "url": "https://api.gdeltproject.org/api/v2/doc/doc",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "params": {
+        "query": "{query}",
+        "mode": "ArtList",
+        "format": "json",
+        "maxrecords": "5",
+        "sort": "HybridRel"
+      },
+      "query_template": "{query}",
+      "extract_path": "articles",
       "timeout_seconds": 15
     }
   ]

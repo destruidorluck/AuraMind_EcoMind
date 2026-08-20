@@ -33,6 +33,7 @@ type LayoutCopy = {
   nav: {
     home: string;
     features: string;
+    smartHome: string;
     about: string;
     pricing: string;
     contact: string;
@@ -93,6 +94,7 @@ const copyByLocale: Record<string, LayoutCopy> = {
     nav: {
       home: "Inicio",
       features: "Recursos",
+      smartHome: "Casa",
       about: "Sobre",
       pricing: "Planos",
       contact: "Contato",
@@ -152,6 +154,7 @@ const copyByLocale: Record<string, LayoutCopy> = {
     nav: {
       home: "Home",
       features: "Features",
+      smartHome: "Smart Home",
       about: "About",
       pricing: "Pricing",
       contact: "Contact",
@@ -211,6 +214,7 @@ const copyByLocale: Record<string, LayoutCopy> = {
     nav: {
       home: "Inicio",
       features: "Recursos",
+      smartHome: "Casa",
       about: "Acerca de",
       pricing: "Planes",
       contact: "Contacto",
@@ -303,6 +307,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const navigation = [
     { name: copy.nav.home, href: "/" },
     { name: copy.nav.features, href: "/recursos" },
+    { name: copy.nav.smartHome, href: "/casa" },
     { name: copy.nav.about, href: "/sobre" },
     { name: copy.nav.pricing, href: "/planos" },
     { name: copy.nav.contact, href: "/contato" },
@@ -317,6 +322,7 @@ export function Layout({ children }: { children: ReactNode }) {
       title: copy.footer.discover,
       links: [
         { label: copy.nav.features, href: "/recursos" },
+        { label: copy.nav.smartHome, href: "/casa" },
         { label: copy.nav.pricing, href: "/planos" },
         { label: copy.footer.demoChat, href: "/chat" },
         { label: copy.footer.productAbout, href: "/sobre" },

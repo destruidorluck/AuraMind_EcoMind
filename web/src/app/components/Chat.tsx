@@ -22,8 +22,13 @@ import {
   cleanVoiceText,
   processCapturedVoiceInput,
 } from "../services/voiceCapture";
-import { dispatchAuraMusicPlay, dispatchAuraMusicStop } from "../services/auraMusic";
+import {
+  dispatchAuraMusicControl,
+  dispatchAuraMusicPlay,
+  dispatchAuraMusicStop,
+} from "../services/auraMusic";
 import { getAuraVisualState, resolveAuraStage } from "../services/auraVisualState";
+import { AuraProviderSelector } from "./aura/AuraProviderSelector";
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -393,6 +398,9 @@ export function Chat() {
       if (result.music) {
         if (result.music.action === "stop") {
           dispatchAuraMusicStop();
+          void speakAssistantResponse(result.text);
+        } else if (result.music.action === "next" || result.music.action === "previous") {
+          dispatchAuraMusicControl(result.music.action);
           void speakAssistantResponse(result.text);
         } else {
           stopPlayback();
@@ -927,26 +935,14 @@ export function Chat() {
             <span className={`h-2.5 w-2.5 rounded-full ${auraVisual.pulse ? "animate-pulse" : ""}`} style={{ backgroundColor: auraVisual.accent }} />
             {auraVisual.label}
           </div>
-          <div className={`mx-auto mt-5 inline-grid grid-cols-2 gap-1 rounded-full p-1 ${providerSwitchClass}`}>
-            {auraProviderOptions.map((provider) => (
-              <button
-                key={provider}
-                type="button"
-                onClick={() => handleProviderChange(provider)}
-                className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-                  selectedProvider === provider
-                    ? isDarkMode
-                      ? "bg-gray-700 text-white"
-                      : "bg-white text-slate-900 shadow-sm"
-                    : isDarkMode
-                    ? "text-gray-400 hover:text-white"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {auraProviderLabels[provider]}
-              </button>
-            ))}
-          </div>
+          <AuraProviderSelector
+            ariaLabel={t("Provedor de IA", "AI provider", "Proveedor de IA")}
+            className={`mx-auto mt-5 ${providerSwitchClass}`}
+            isDarkMode={isDarkMode}
+            onProviderChange={handleProviderChange}
+            selectedProvider={selectedProvider}
+            size="comfortable"
+          />
         </div>
 
         <div

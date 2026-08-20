@@ -59,6 +59,60 @@ http://localhost:3000
 - `LLAMA_API_KEY` se for usar o provider Llama
 - `SPOTIFY_CLIENT_ID` e `SPOTIFY_CLIENT_SECRET` se for usar musica
 
+## APIs gratuitas usadas pela Aura
+
+Sem chave:
+
+- GDELT para noticias recentes, com cache e intervalo minimo entre chamadas
+- Google News RSS como fallback quando o GDELT limitar chamadas
+- Wikipedia/Wikimedia e Wikidata para conhecimento geral
+- Open-Meteo para clima, geocoding e qualidade do ar
+- BrasilAPI para CEP, DDD e feriados nacionais
+- Nager.Date para feriados globais
+- Frankfurter para cambio basico
+- TVMaze para series e episodios
+- Jikan para animes, mangas e personagens
+- Steam Store para jogos, precos e lancamentos publicos
+- DailyMed como apoio de bula/nomes de medicamentos, sem calcular dose personalizada
+
+Configuracoes uteis no backend:
+
+- `AURA_NEWS_DEFAULT_QUERY=Brasil`
+- `AURA_NEWS_CACHE_TTL_SECONDS=300`
+- `AURA_NEWS_STALE_TTL_SECONDS=3600`
+- `GDELT_MIN_INTERVAL_SECONDS=5.2`
+- `AURA_PUBLIC_BASE_URL=https://seu-ngrok.ngrok-free.app`
+- `YOUTUBE_RELATED_SEARCH_ENABLED=false`
+- `YOUTUBE_AUDIO_STREAM_CACHE_TTL_SECONDS=900`
+- `YOUTUBE_AUDIO_FAILURE_CACHE_TTL_SECONDS=120`
+
+Para o app mobile tocar musica via ngrok, chame o backend pelo dominio do ngrok. As respostas musicais trazem `music.audio_url`, por exemplo `https://seu-ngrok.ngrok-free.app/api/music/audio/<video_id>`. O backend usa `yt-dlp` para resolver o stream temporario de audio.
+
+Execute o Flutter apontando para o tunel atual, sem gravar o dominio no codigo:
+
+```powershell
+C:\src\flutter\bin\flutter.bat run `
+  --dart-define=ORACLE_API_BASE_URL=https://seu-dominio.ngrok-free.dev
+```
+
+No chat, noticias mostram ate cinco manchetes. O `/api/tts` converte essa lista em uma narracao natural com os tres principais destaques.
+
+Exemplos para testar no chat:
+
+- "aura me fala as noticias de hoje"
+- "me fale as noticias de Sao Paulo"
+- "como esta o clima hoje em Sao Paulo Jardim Iracema SP"
+- "me fala sobre Nikola Tesla pela Wikipedia"
+- "me fale sobre Nikola Tesla"
+- "me indica um filme de comedia romantica"
+- "me fale sobre anime Naruto"
+- "me fale sobre o jogo Hades"
+- "quanto e 15% de 200"
+- "tenho dipirona liquida, quanto devo tomar?"
+- "proxima" depois de iniciar uma musica
+
+Observacao de saude: a Aura pode ajudar a interpretar uma bula, mas nao deve inventar dose de medicamento. Para remedio liquido, mande a concentracao exata do frasco e confirme a posologia com um farmaceutico ou medico.
+
 ## O que pode ser commitado
 
 Pode:
@@ -73,10 +127,6 @@ Nao pode:
 - `web/.env.local`
 - `server/.env`
 - qualquer arquivo com segredo real
-
-## `install_output.txt`
-
-`server/install_output.txt` e um log de instalacao do `pip install -r requirements.txt`. Ele ajuda a lembrar quais pacotes estavam presentes em um ambiente especifico, mas nao participa da execucao do projeto. Se quiser, pode apagar o arquivo depois.
 
 ## Checklist rapido
 

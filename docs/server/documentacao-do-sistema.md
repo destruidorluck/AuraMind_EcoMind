@@ -39,7 +39,6 @@ O fluxo principal em desenvolvimento local e:
 - `server/server.ts`: backend alternativo
 - `server/data/aura_knowledge.json`: base local de conhecimento
 - `server/data/aura_api_connectors.json`: conectores de API
-- `server/install_output.txt`: log de uma instalacao de dependencias
 
 ## 3. Endpoints principais do backend Python
 
@@ -90,6 +89,9 @@ Providers aceitos:
 - `GET /api/brain/status`
 - `GET /api/brain/knowledge`
 - `POST /api/brain/knowledge`
+- `GET /api/brain/memory`
+- `POST /api/brain/memory`
+- `DELETE /api/brain/memory/<id>`
 - `GET /api/brain/connectors`
 - `POST /api/brain/connectors`
 - `POST /api/brain/connectors/invoke`
@@ -98,6 +100,7 @@ Providers aceitos:
 
 - `GET /api/music/status`
 - `POST /api/music/next`
+- `GET /api/music/audio/<video_id>`
 - `GET /api/music/spotify/login`
 - `GET /api/music/spotify/callback`
 
@@ -107,8 +110,10 @@ Providers aceitos:
 
 1. o frontend envia `message`, `provider` e `history`
 2. o backend escolhe o provider
-3. Gemini e o fluxo principal
-4. em falhas especificas, pode haver fallback para Llama, OpenAI ou resposta local
+3. o backend monta contexto local com memoria, clima, noticias e conectores
+4. respostas diretas de clima, noticias, musica, CEP, DDD, feriados, qualidade do ar, entretenimento, jogos, calculos e seguranca de medicamentos saem antes do LLM quando a intencao e clara
+5. Gemini e o fluxo principal
+6. em falhas especificas, pode haver fallback para OpenAI, Llama ou resposta local
 
 ### Voz
 
@@ -122,6 +127,20 @@ Providers aceitos:
 1. o frontend envia texto para `/api/tts`
 2. o backend tenta o provider escolhido
 3. se necessario, aplica fallbacks internos
+
+### Dados externos sem chave
+
+- Wikipedia/Wikimedia e Wikidata: conhecimento geral e fatos estruturados.
+- GDELT e Google News RSS: noticias recentes com cache e limite contra rajadas.
+- Open-Meteo: clima, geocoding e qualidade do ar.
+- BrasilAPI e Nager.Date: CEP, DDD e feriados.
+- Frankfurter: cambio basico.
+- TVMaze, Jikan e Steam Store: series, animes/personagens e jogos/lancamentos.
+- DailyMed: apoio para nomes/bulas de medicamentos. A Aura nao calcula dose personalizada; ela pede bula/concentracao e orienta procurar profissional quando necessario.
+
+### Musica no app mobile
+
+As respostas de musica trazem `music.audio_url`. Esse campo aponta para `/api/music/audio/<video_id>`, que resolve o stream temporario com `yt-dlp` e redireciona o app. Com ngrok, use `AURA_PUBLIC_BASE_URL` ou chame o backend pelo host do ngrok para receber URL publica.
 
 ## 5. Variaveis de ambiente
 
@@ -195,6 +214,5 @@ Confira:
 
 ## 8. Observacoes uteis
 
-- `server/install_output.txt` e apenas um log auxiliar de instalacao
 - o frontend atual e `web`, nao `react-app`
 - o fluxo principal local usa `3000` e `3002`

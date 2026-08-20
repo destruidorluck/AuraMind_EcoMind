@@ -28,7 +28,7 @@ import {
   cleanVoiceText,
   processCapturedVoiceInput,
 } from "../services/voiceCapture";
-import { dispatchAuraMusicPlay, dispatchAuraMusicStop } from "../services/auraMusic";
+import { dispatchAuraMusicControl, dispatchAuraMusicPlay, dispatchAuraMusicStop } from "../services/auraMusic";
 import { getAuraVisualState, resolveAuraStage } from "../services/auraVisualState";
 import { resolveAssetUrl } from "@/lib/assets";
 
@@ -406,6 +406,9 @@ export function Home() {
       if (result.music) {
         if (result.music.action === "stop") {
           dispatchAuraMusicStop();
+          void speakAssistantResponse(result.text);
+        } else if (result.music.action === "next" || result.music.action === "previous") {
+          dispatchAuraMusicControl(result.music.action);
           void speakAssistantResponse(result.text);
         } else {
           stopPlayback();
@@ -1092,7 +1095,7 @@ export function Home() {
                 </div>
 
                 {/* Seletor com Animação de Deslize */}
-                <div className={`relative mt-3 inline-grid grid-cols-2 gap-1 rounded-full p-1 ${providerSwitchClass}`} role="tablist" aria-label={t("Provedor de IA", "AI provider", "Proveedor de IA")}>
+                <div className={`relative mt-3 inline-grid grid-cols-2 gap-1 rounded-2xl p-1 sm:grid-cols-4 sm:rounded-full ${providerSwitchClass}`} role="tablist" aria-label={t("Provedor de IA", "AI provider", "Proveedor de IA")}>
                   {auraProviderOptions.map((provider) => {
                     const isSelected = selectedProvider === provider;
                     return (
