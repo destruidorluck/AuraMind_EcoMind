@@ -11,4 +11,4 @@ edge-tts
 SpeechRecognition
 waitress
 gunicorn
-yt-dlp
+yt-dlp[default]>=2026.12.6

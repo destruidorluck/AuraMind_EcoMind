@@ -20,10 +20,6 @@ export const viewport = {
   themeColor: "#0f172a",
 };
 
-const vlibrasRootProps = { vw: "" } as Record<string, string>;
-const vlibrasButtonProps = { "vw-access-button": "" } as Record<string, string>;
-const vlibrasWrapperProps = { "vw-plugin-wrapper": "" } as Record<string, string>;
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -43,25 +39,54 @@ export default function RootLayout({
           </Suspense>
         </Providers>
 
-        <div {...vlibrasRootProps} className="enabled">
-          <div {...vlibrasButtonProps} className="active" />
-          <div {...vlibrasWrapperProps}>
-            <div className="vw-plugin-top-wrapper" />
-          </div>
-        </div>
-
         <Script id="vlibras-init" strategy="afterInteractive">{`
           (function () {
             var rootPath = "https://vlibras.gov.br/app";
             var scriptId = "auramind-vlibras-plugin";
 
+            // VLibras 7+ draws its button inside a shadow DOM (#vlibras-access-wrapper),
+            // which the page CSS cannot reach. Inject the positioning into the shadow root.
+            // CSS variables (--a11y-*) from index.css are inherited into the shadow DOM.
+            var shadowCss =
+              "#vlibras-access{right:var(--a11y-vlibras-right,84px)!important;left:auto!important;" +
+              "top:auto!important;bottom:var(--a11y-vertical-center,50%)!important;transform:translateY(50%)!important;" +
+              "width:var(--a11y-icon-size,46px)!important;height:var(--a11y-icon-size,46px)!important;z-index:2147483000!important}" +
+              "#vlibras-access:hover,#vlibras-access:has(#vlibras-button:focus-visible){width:var(--a11y-vlibras-expanded-width,230px)!important}" +
+              "#vlibras-button,#vlibras-popup{height:var(--a11y-icon-size,46px)!important;border-radius:var(--a11y-vlibras-icon-radius,10px)!important}" +
+              "#vlibras-button{width:var(--a11y-icon-size,46px)!important;box-shadow:0 4px 12px rgba(0,0,0,.3)!important}" +
+              "#vlibras-button img{width:100%!important;height:100%!important}";
+
+            var styleVlibrasButton = function () {
+              var host = document.getElementById("vlibras-access-wrapper");
+              var root = host && host.shadowRoot;
+              if (!root) return false;
+              if (!root.getElementById("auramind-vlibras-position")) {
+                var style = document.createElement("style");
+                style.id = "auramind-vlibras-position";
+                style.textContent = shadowCss;
+                root.appendChild(style);
+              }
+              return true;
+            };
+
+            var watchVlibrasButton = function () {
+              if (styleVlibrasButton()) return;
+              var observer = new MutationObserver(function () {
+                if (styleVlibrasButton()) observer.disconnect();
+              });
+              observer.observe(document.body, { childList: true });
+              setTimeout(function () { observer.disconnect(); }, 30000);
+            };
+
             var initializeWidget = function () {
               if (!window.VLibras || window.__auramindVlibrasInitialized) {
+                watchVlibrasButton();
                 return;
               }
 
               new window.VLibras.Widget(rootPath);
               window.__auramindVlibrasInitialized = true;
+              watchVlibrasButton();
             };
 
             if (window.VLibras) {

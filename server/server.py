@@ -649,7 +649,7 @@ def normalize_music_video_id_list(raw_value: Any) -> list[str]:
     normalized_ids: list[str] = []
     seen: set[str] = set()
     for raw_item in raw_value[:50]:
-        candidate = clean_text(raw_item)
+        candidate = clean_raw(raw_item)
         if not candidate:
             continue
         if candidate in seen:
@@ -659,8 +659,14 @@ def normalize_music_video_id_list(raw_value: Any) -> list[str]:
     return normalized_ids
 
 
+def clean_raw(value: Any) -> str:
+    # Para IDs e URLs: nao remove "_" nem "*" como clean_text (que limpa Markdown).
+    # Links assinados do YouTube e IDs de video contem "_" e quebram se forem alterados.
+    return str(value or "").strip()
+
+
 def is_valid_youtube_video_id(video_id: str) -> bool:
-    return bool(YOUTUBE_VIDEO_ID_PATTERN.match(clean_text(video_id)))
+    return bool(YOUTUBE_VIDEO_ID_PATTERN.match(clean_raw(video_id)))
 
 
 def build_absolute_backend_url(path: str) -> str:
@@ -679,7 +685,7 @@ def build_absolute_backend_url(path: str) -> str:
 
 
 def build_music_audio_url(video_id: str) -> str:
-    normalized_id = clean_text(video_id)
+    normalized_id = clean_raw(video_id)
     if not is_valid_youtube_video_id(normalized_id):
         return ""
     return build_absolute_backend_url(f"/api/music/audio/{normalized_id}")
@@ -694,7 +700,7 @@ def get_cached_youtube_audio_stream(video_id: str) -> str:
         if expires_at <= time.time():
             YOUTUBE_AUDIO_STREAM_CACHE.pop(video_id, None)
             return ""
-        return clean_text(cached.get("url"))
+        return clean_raw(cached.get("url"))
 
 
 def cache_youtube_audio_stream(video_id: str, stream_url: str) -> None:
@@ -729,7 +735,7 @@ def cache_youtube_audio_failure(video_id: str, error: Any) -> None:
 
 
 def resolve_youtube_audio_stream_url(video_id: str, *, force_refresh: bool = False) -> str:
-    normalized_id = clean_text(video_id)
+    normalized_id = clean_raw(video_id)
     if not is_valid_youtube_video_id(normalized_id):
         raise ValueError("video_id invalido.")
 
@@ -762,22 +768,27 @@ def resolve_youtube_audio_stream_url(video_id: str, *, force_refresh: bool = Fal
         with yt_dlp.YoutubeDL(ydl_options) as ydl:
             info = ydl.extract_info(source_url, download=False)
 
-        direct_url = clean_text(info.get("url") if isinstance(info, dict) else "")
+        direct_url = clean_raw(info.get("url") if isinstance(info, dict) else "")
         formats = info.get("formats") if isinstance(info, dict) else None
         if isinstance(formats, list):
             audio_formats = [
                 item
                 for item in formats
                 if isinstance(item, dict)
-                and clean_text(item.get("url"))
+                and clean_raw(item.get("url"))
                 and clean_text(item.get("vcodec")) in {"", "none"}
+                and clean_text(item.get("acodec")) not in {"", "none"}
             ]
             if audio_formats:
+                # Prefere m4a/AAC: toca no Chrome, Android (ExoPlayer) e Safari/iOS.
                 best = max(
                     audio_formats,
-                    key=lambda item: float(item.get("abr") or item.get("tbr") or 0),
+                    key=lambda item: (
+                        clean_text(item.get("ext")).lower() == "m4a",
+                        float(item.get("abr") or item.get("tbr") or 0),
+                    ),
                 )
-                direct_url = clean_text(best.get("url")) or direct_url
+                direct_url = clean_raw(best.get("url")) or direct_url
 
         if not direct_url or not direct_url.lower().startswith("https://"):
             raise RuntimeError("Nao foi possivel resolver um stream de audio para esse video.")
@@ -791,7 +802,7 @@ def resolve_youtube_audio_stream_url(video_id: str, *, force_refresh: bool = Fal
 
 def related_youtube_search_blocked(video_id: str) -> bool:
     # Evita repetir chamadas que o YouTube ja recusou para o mesmo video.
-    normalized_id = clean_text(video_id)
+    normalized_id = clean_raw(video_id)
     failed_at = YOUTUBE_RELATED_FAILURE_CACHE.get(normalized_id)
     if not failed_at:
         return False
@@ -802,7 +813,7 @@ def related_youtube_search_blocked(video_id: str) -> bool:
 
 
 def remember_related_youtube_failure(video_id: str) -> None:
-    normalized_id = clean_text(video_id)
+    normalized_id = clean_raw(video_id)
     if normalized_id:
         YOUTUBE_RELATED_FAILURE_CACHE[normalized_id] = time.time()
 
@@ -862,7 +873,7 @@ def search_related_youtube_video(
     *,
     exclude_video_ids: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    seed_video_id = clean_text(current_video_id)
+    seed_video_id = clean_raw(current_video_id)
     if not seed_video_id:
         return None
     if not YOUTUBE_RELATED_SEARCH_ENABLED:
@@ -1211,20 +1222,20 @@ def build_music_payload(
         or clean_text(fallback_artist)
         or youtube_artist
     )
-    audio_url = clean_text(youtube_video.get("audio_url")) or clean_text(youtube_video.get("audioUrl")) or build_music_audio_url(clean_text(youtube_video.get("video_id")))
+    audio_url = clean_raw(youtube_video.get("audio_url")) or clean_raw(youtube_video.get("audioUrl")) or build_music_audio_url(clean_raw(youtube_video.get("video_id")))
     return {
         "action": "play",
         "source": "youtube",
         "autoplay": True,
         "radio_mode": bool(radio_mode),
-        "video_id": clean_text(youtube_video.get("video_id")),
+        "video_id": clean_raw(youtube_video.get("video_id")),
         "audio_url": audio_url,
         "audioUrl": audio_url,
-        "youtube_url": clean_text(youtube_video.get("youtube_url")),
-        "spotify_url": clean_text(track_payload.get("spotify_url")),
+        "youtube_url": clean_raw(youtube_video.get("youtube_url")),
+        "spotify_url": clean_raw(track_payload.get("spotify_url")),
         "title": resolved_title,
         "artist": resolved_artist,
-        "thumbnail_url": clean_text(track_payload.get("thumbnail_url")) or clean_text(youtube_video.get("thumbnail_url")),
+        "thumbnail_url": clean_raw(track_payload.get("thumbnail_url")) or clean_raw(youtube_video.get("thumbnail_url")),
         "search_query": clean_text(search_query),
     }
 
@@ -1259,7 +1270,7 @@ def client_has_active_music(client_context: dict[str, Any] | None) -> bool:
     return bool(
         music_context.get("active")
         or music_context.get("is_playing")
-        or clean_text(music_context.get("video_id"))
+        or clean_raw(music_context.get("video_id"))
     )
 
 
@@ -1468,7 +1479,7 @@ def resolve_next_music_track(
     locale_code: str = "pt-BR",
     exclude_video_ids: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    normalized_video_id = clean_text(current_video_id)
+    normalized_video_id = clean_raw(current_video_id)
     normalized_search_query = normalize_music_search_query(search_query)
     normalized_excluded_ids = normalize_music_video_id_list(exclude_video_ids)
 
@@ -3966,7 +3977,7 @@ def normalize_client_context(raw_context: Any) -> dict[str, Any]:
             "active": bool(music_payload.get("active")),
             "is_playing": bool(music_payload.get("is_playing")),
             "has_previous": bool(music_payload.get("has_previous")),
-            "video_id": clean_text(music_payload.get("video_id")),
+            "video_id": clean_raw(music_payload.get("video_id")),
             "title": clean_text(music_payload.get("title")),
             "artist": clean_text(music_payload.get("artist")),
             "search_query": clean_text(music_payload.get("search_query")),
@@ -6001,7 +6012,9 @@ def get_gemini_client() -> genai.Client:
 
 def infer_audio_mime_type(uploaded_file: Any) -> str:
     mime_type = str(getattr(uploaded_file, "mimetype", "") or "").strip().lower()
-    if mime_type:
+    # O app Flutter envia o arquivo sem tipo (application/octet-stream), que o Gemini recusa.
+    # Nesse caso o tipo e deduzido pela extensao do arquivo.
+    if mime_type.startswith(("audio/", "video/")):
         return mime_type
 
     original_name = str(getattr(uploaded_file, "filename", "") or "").lower()
@@ -6015,6 +6028,10 @@ def infer_audio_mime_type(uploaded_file: Any) -> str:
         ".flac": "audio/flac",
         ".aiff": "audio/aiff",
         ".webm": "audio/webm",
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".3gp": "audio/3gpp",
+        ".opus": "audio/ogg",
     }.get(extension, "audio/wav")
 
 
@@ -7239,7 +7256,7 @@ def create_memory_entry() -> ResponseReturnValue:
 def delete_memory_entry(memory_id: str) -> ResponseReturnValue:
     normalized_id = clean_text(memory_id)
     entries = load_memory_entries()
-    next_entries = [entry for entry in entries if clean_text(entry.get("id")) != normalized_id]
+    next_entries = [entry for entry in entries if clean_raw(entry.get("id")) != normalized_id]
     if len(next_entries) == len(entries):
         return jsonify({"success": False, "error": "Memoria nao encontrada."}), 404
 
@@ -7345,7 +7362,7 @@ def next_music_track() -> ResponseReturnValue:
 
     payload = request.get_json(silent=True) or {}
     locale_code = resolve_response_locale(None, payload.get("locale"))
-    current_video_id = clean_text(payload.get("video_id"))
+    current_video_id = clean_raw(payload.get("video_id"))
     search_query = normalize_music_search_query(clean_text(payload.get("search_query")))
     title = clean_text(payload.get("title"))
     artist = clean_text(payload.get("artist"))
@@ -7389,9 +7406,114 @@ def next_music_track() -> ResponseReturnValue:
     )
 
 
+MUSIC_AUDIO_MODE = os.getenv("MUSIC_AUDIO_MODE", "proxy").strip().lower()
+MUSIC_AUDIO_PROXY_HEADERS = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag")
+
+
+YOUTUBE_AUDIO_CHUNK_BYTES = 1024 * 1024  # o YouTube recusa (403) pedidos grandes ou "bytes=0-"
+AUDIO_RANGE_PATTERN = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+def fetch_youtube_audio_range(stream_url: str, start: int, end: int) -> requests.Response:
+    return requests.get(
+        stream_url,
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*", "Range": f"bytes={start}-{end}"},
+        stream=True,
+        timeout=(10, 60),
+    )
+
+
+def parse_total_size(content_range: str) -> int:
+    total = str(content_range or "").rsplit("/", 1)[-1].strip()
+    return int(total) if total.isdigit() else 0
+
+
+def proxy_youtube_audio_stream(video_id: str, stream_url: str) -> Response:
+    # Repassa o audio em pedacos de 1 MB, atendendo o Range pedido pelo player
+    # (navegador ou ExoPlayer), como se fosse um arquivo comum.
+    client_range = clean_raw(request.headers.get("Range"))
+    match = AUDIO_RANGE_PATTERN.match(client_range) if client_range else None
+    if client_range and not match:
+        client_range = ""
+    requested_start = match.group(1) if match else ""
+    requested_end = match.group(2) if match else ""
+    suffix_length = int(requested_end) if match and not requested_start and requested_end else 0
+
+    start = int(requested_start) if requested_start else 0
+    first_end = start + YOUTUBE_AUDIO_CHUNK_BYTES - 1
+    if requested_end and requested_start:
+        first_end = min(first_end, int(requested_end))
+    if suffix_length:
+        first_end = 0  # so para descobrir o tamanho total
+
+    first = fetch_youtube_audio_range(stream_url, start, first_end)
+    if first.status_code in {403, 410}:
+        # Link expirado ou recusado: resolve de novo uma unica vez.
+        first.close()
+        stream_url = resolve_youtube_audio_stream_url(video_id, force_refresh=True)
+        first = fetch_youtube_audio_range(stream_url, start, first_end)
+
+    if first.status_code == 416:
+        first.close()
+        return Response(status=416)
+    if first.status_code >= 400:
+        status = first.status_code
+        first.close()
+        with MUSIC_AUDIO_LOCK:
+            YOUTUBE_AUDIO_STREAM_CACHE.pop(video_id, None)
+        raise RuntimeError(f"YouTube recusou o audio (HTTP {status}).")
+
+    total = parse_total_size(first.headers.get("Content-Range")) or int(first.headers.get("Content-Length") or 0)
+    if suffix_length and total:
+        first.close()
+        start = max(0, total - suffix_length)
+        first = None
+    end = total - 1 if total else first_end
+    if requested_end and requested_start:
+        end = min(end, int(requested_end))
+    content_type = (first.headers.get("Content-Type") if first is not None else "") or "audio/mp4"
+
+    def generate() -> Any:
+        position = start
+        current = first
+        try:
+            while position <= end:
+                if current is None:
+                    chunk_end = min(position + YOUTUBE_AUDIO_CHUNK_BYTES - 1, end)
+                    current = fetch_youtube_audio_range(stream_url, position, chunk_end)
+                    if current.status_code >= 400:
+                        break
+                received = 0
+                for chunk in current.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    chunk = chunk[: end - position + 1]
+                    received += len(chunk)
+                    position += len(chunk)
+                    yield chunk
+                    if position > end:
+                        break
+                current.close()
+                current = None
+                if received == 0:
+                    break
+        finally:
+            if current is not None:
+                current.close()
+
+    response = Response(generate(), status=206 if client_range else 200, direct_passthrough=True)
+    response.headers["Content-Type"] = content_type
+    response.headers["Accept-Ranges"] = "bytes"
+    if total:
+        response.headers["Content-Length"] = str(end - start + 1)
+        if client_range:
+            response.headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+    return response
+
+
 @app.get("/api/music/audio/<video_id>")
 def music_audio_stream(video_id: str) -> ResponseReturnValue:
-    normalized_id = clean_text(video_id)
+    normalized_id = clean_raw(video_id)
     if not is_valid_youtube_video_id(normalized_id):
         return jsonify({"success": False, "error": "video_id invalido."}), 400
 
@@ -7405,7 +7527,12 @@ def music_audio_stream(video_id: str) -> ResponseReturnValue:
             normalized_id,
             force_refresh=force_refresh,
         )
-        response = redirect(stream_url, code=302)
+        if MUSIC_AUDIO_MODE == "redirect":
+            response = redirect(stream_url, code=302)
+        else:
+            # O link do YouTube so funciona no IP de quem o gerou (este servidor).
+            # Por isso o backend repassa o audio, em vez de redirecionar o player.
+            response = proxy_youtube_audio_stream(normalized_id, stream_url)
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -7771,7 +7898,8 @@ if __name__ == "__main__":
     print(f"Servidor backend Python rodando em http://localhost:{PORT}")
     if waitress_serve is not None:
         print("WSGI server ativo: waitress")
-        waitress_serve(app, host="0.0.0.0", port=PORT)
+        # Mais threads: cada musica tocando mantem uma conexao aberta (proxy de audio).
+        waitress_serve(app, host="0.0.0.0", port=PORT, threads=int(os.getenv("WAITRESS_THREADS", "16")))
     else:
         print("waitress nao encontrado. Instale waitress para remover o warning do servidor Flask.")
         app.run(host="0.0.0.0", port=PORT, debug=False)

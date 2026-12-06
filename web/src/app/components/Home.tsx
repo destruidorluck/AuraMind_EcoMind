@@ -919,7 +919,7 @@ export function Home() {
 
   return (
     <div
-      className={`overflow-x-hidden font-sans transition-colors duration-300 ${isDarkMode ? "bg-black" : "bg-[linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]"
+      className={`overflow-x-hidden font-sans transition-colors duration-300 ${isDarkMode ? "aura-dark-bg" : "bg-[linear-gradient(180deg,#f8fbff_0%,#eef4ff_45%,#f8fbff_100%)]"
         }`}
       style={{
         paddingLeft: "env(safe-area-inset-left)",
@@ -929,7 +929,7 @@ export function Home() {
     >
       <section
         ref={containerRef}
-        className={`relative flex min-h-[calc(100svh-4rem)] items-center justify-center overflow-hidden py-12 transition-colors duration-300 sm:py-16 md:py-20 min-[960px]:py-16 xl:py-0 ${isDarkMode ? "bg-black" : "bg-transparent"
+        className={`relative flex min-h-[calc(100svh-4rem)] items-center justify-center overflow-hidden py-12 transition-colors duration-300 sm:py-16 md:py-20 min-[960px]:py-16 xl:py-0 ${isDarkMode ? "bg-transparent" : "bg-transparent"
           }`}
       >
         <div className="pointer-events-none absolute -left-24 top-20 h-64 w-64 rounded-full bg-cyan-500/20 blur-3xl" />
@@ -1020,7 +1020,7 @@ export function Home() {
 
       <section
         className={`border-t py-20 transition-colors duration-300 sm:py-24 xl:py-32 ${isDarkMode
-          ? "border-white/5 bg-zinc-950 text-white"
+          ? "border-white/5 aura-dark-bg-alt text-white"
           : "border-blue-100 bg-[linear-gradient(180deg,#ffffff_0%,#f4f8ff_100%)] text-zinc-900"
           }`}
       >
@@ -1062,7 +1062,7 @@ export function Home() {
       </section>
 
       <section
-        className={`px-4 py-20 transition-colors duration-300 sm:px-6 sm:py-24 ${isDarkMode ? "bg-black" : "bg-[linear-gradient(180deg,#f4f8ff_0%,#ffffff_100%)]"
+        className={`px-4 py-20 transition-colors duration-300 sm:px-6 sm:py-24 ${isDarkMode ? "aura-dark-bg" : "bg-[linear-gradient(180deg,#f4f8ff_0%,#ffffff_100%)]"
           }`}
       >
         <div className="mx-auto max-w-4xl">

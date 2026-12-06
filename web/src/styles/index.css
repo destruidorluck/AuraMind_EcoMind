@@ -14,55 +14,75 @@
   --a11y-vlibras-expanded-width: 230px;
   --a11y-vlibras-icon-radius: 10px;
   --a11y-vlibras-expanded-radius: 14px;
-  --a11y-vlibras-offset-y: 4px;
+  --a11y-vlibras-offset-y: 0px;
 
   /* Distance from screen right edge */
   --a11y-userway-right: 1rem;
 
+  /* UserWay draws a ring (.usr) 10px larger than the icon on each side */
+  --a11y-userway-ring: 10px;
+
   /* Vertical center alignment (50%) */
   --a11y-vertical-center: 50%;
 
-  /* VLibras x-position = UserWay right + icon size + gap */
-  --a11y-vlibras-right: calc(var(--a11y-userway-right) + var(--a11y-icon-size) + var(--a11y-floating-gap));
+  /* VLibras x-position = UserWay right + icon size + ring + gap */
+  --a11y-vlibras-right: calc(
+    var(--a11y-userway-right) + var(--a11y-icon-size) + var(--a11y-userway-ring) + var(--a11y-floating-gap)
+  );
+}
+
+/* ============================================================================
+   1b. DARK BACKGROUNDS (pure black base + soft brand glows and a subtle dot grid)
+   ========================================================================== */
+.aura-dark-bg {
+  background-color: #000;
+  background-image:
+    radial-gradient(ellipse 60% 45% at 10% 0%, rgba(34, 211, 238, 0.14), transparent 65%),
+    radial-gradient(ellipse 55% 45% at 90% 6%, rgba(139, 92, 246, 0.2), transparent 65%),
+    radial-gradient(ellipse 70% 40% at 50% 100%, rgba(37, 99, 235, 0.12), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1.4px);
+  background-size: auto, auto, auto, 28px 28px;
+}
+
+.aura-dark-bg-alt {
+  background-color: #000;
+  background-image:
+    radial-gradient(ellipse 45% 70% at 100% 50%, rgba(139, 92, 246, 0.16), transparent 65%),
+    radial-gradient(ellipse 45% 70% at 0% 50%, rgba(34, 211, 238, 0.1), transparent 65%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02) 0%, transparent 40%);
 }
 
 /* ============================================================================
    2. VLIBRAS ACCESS BUTTON
+   VLibras 7+ draws its button inside a shadow DOM (#vlibras-access-wrapper),
+   so it is positioned by the script in app/layout.tsx, using the variables above.
    ========================================================================== */
-[vw] {
-  position: fixed !important;
-  right: var(--a11y-vlibras-right) !important;
-  bottom: var(--a11y-vertical-center) !important;
-  top: auto !important;
-  left: auto !important;
-  /* translateY(50%) keeps the icon center on 50% of the viewport */
-  transform: translateY(calc(50% + var(--a11y-vlibras-offset-y))) !important;
-  z-index: 2147483000 !important;
-  display: block !important;
-}
-
-[vw-access-button] {
-  width: var(--a11y-icon-size) !important;
-  min-width: var(--a11y-icon-size) !important;
-  height: var(--a11y-icon-size) !important;
-  border-radius: var(--a11y-vlibras-icon-radius) !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
-  overflow: hidden !important;
-  cursor: pointer !important;
-  transition: box-shadow 0.24s ease !important;
-}
 
 /* ============================================================================
    3. USERWAY ICON
    ========================================================================== */
-#userwayAccessibilityIcon {
+/* The UserWay wrapper has a transform, so a "fixed" icon inside it is positioned
+   relative to the wrapper, not the screen. Position the wrapper instead. */
+.userway_buttons_wrapper {
   position: fixed !important;
   right: var(--a11y-userway-right) !important;
   bottom: var(--a11y-vertical-center) !important;
-
-  /* Same transform for perfect vertical alignment */
+  top: auto !important;
+  left: auto !important;
+  /* Same transform as VLibras for perfect vertical alignment */
   transform: translateY(50%) !important;
+  width: var(--a11y-icon-size) !important;
+  height: var(--a11y-icon-size) !important;
+  z-index: 2147483001 !important;
+}
 
+#userwayAccessibilityIcon {
+  position: relative !important;
+  right: auto !important;
+  bottom: auto !important;
+  top: auto !important;
+  left: auto !important;
+  transform: none !important;
   width: var(--a11y-icon-size) !important;
   height: var(--a11y-icon-size) !important;
   z-index: 2147483001 !important;

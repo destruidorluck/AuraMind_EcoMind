@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 if str(SERVER_DIR) not in sys.path:
@@ -39,16 +39,25 @@ class MusicContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_audio_route_refreshes_and_disables_cache(self) -> None:
+        upstream = MagicMock()
+        upstream.status_code = 206
+        upstream.headers = {"Content-Type": "audio/mp4", "Content-Range": "bytes 0-3/4", "Content-Length": "4"}
+        upstream.iter_content.return_value = [b"abcd"]
         with patch.object(
             aura_server,
             "resolve_youtube_audio_stream_url",
             return_value="https://stream.example.test/audio",
-        ) as resolver:
+        ) as resolver, patch.object(aura_server.requests, "get", return_value=upstream) as fetch:
             response = self.client.get(
                 "/api/music/audio/dQw4w9WgXcQ?refresh=1",
+                headers={"Range": "bytes=0-3"},
             )
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response.headers["Content-Type"], "audio/mp4")
+        self.assertEqual(response.headers["Accept-Ranges"], "bytes")
+        self.assertEqual(response.get_data(), b"abcd")
+        self.assertEqual(fetch.call_args.kwargs["headers"]["Range"], "bytes=0-3")
         self.assertEqual(
             response.headers["Cache-Control"],
             "no-store, no-cache, must-revalidate",
